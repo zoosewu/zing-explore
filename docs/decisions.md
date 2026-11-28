@@ -2,6 +2,18 @@
 
 技術取捨的原因，供日後查詢。新的在上面。
 
+## 2026-11-28　版本號在打標籤前 commit，CI 不再推回 master
+
+**決定**：移除 release.yml 的 version job。發佈時先在本機以 `tools/set-version.ps1` 改版本號、commit
+`chore(release): v<版本>`，再 push master 與標籤；CI 照舊以標籤的版本建置。
+
+**原因**：接入 zoo-release 後，預設分支的 ruleset 要求 `agreement / agreement` 檢查（docs/LICENSING.md 5.4），
+只有 repo 管理員能略過。CI 的 bot 直接推到 master 會被擋下（v0.7.0 的 version job 因此失敗，版本號由手動補上）。
+zoo-release 的 docs/RELEASE.md 寫明推回預設分支是可選的。仍然要讓 master 的版本號跟上（2026-10-28 的理由：
+開發版停在舊版號會一直提示更新），所以改在打標籤前 commit，標籤指向的 commit 本身就是新版號。
+
+**沒有選**：deploy key 加進 Bypass list 讓 CI 推送——多一組要管理的金鑰，換來的只是少打一行指令。
+
 ## 2026-11-28　接入 zoo-release：更新改用 latest.json 與簽章，主畫面橫幅與「關於」頁
 
 **決定**：發布、更新與「關於」依 zoo-release v1 的規範（CLAUDE.md 的「發布、更新與授權」）。

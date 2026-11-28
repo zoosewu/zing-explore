@@ -1,6 +1,7 @@
 # 發佈：push v* 標籤（v主.次.修補，可帶 -預先發行）時以標籤的版本號測試（clippy、單元測試、冒煙測試、效能）、建置、打包，
 # 發佈交給 zoo-release 的共用流程（簽章、sha256、latest.json、Release 說明，見 https://github.com/zoosewu/zoo-release
-# 的 docs/RELEASE.md），最後把版本號 commit 回 master。
+# 的 docs/RELEASE.md）。版本號在打標籤前就 commit 在 master 上（chore(release)），CI 不推回 master：
+# ruleset 要求 agreement 檢查，只有 repo 管理員能略過，CI 的 bot 推不上去。
 # 也可以手動執行（Actions → release → Run workflow）：在分支上只測試與建置不發佈，選標籤時會發佈。
 # 最新版固定在 https://github.com/<owner>/<repo>/releases/latest/download/zing-explore-windows-x64.zip
 name: release
@@ -36,9 +37,6 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 90
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,21 +47,17 @@ jobs:
         run: '"ZING_TEST_DIR=$(Join-Path $env:RUNNER_TEMP ''zing-test'')" >> $env:GITHUB_ENV'
 
       - name: 版本號取自標籤、確認標籤在 master 上
-        id: version
         if: github.ref_type == 'tag'
         run: |
           $tag = '${{ github.ref_name }}'
           if ($tag -notmatch '^v(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$') { throw "標籤 $tag 的格式需為 v主.次.修補（例如 v0.7.0、v0.7.0-rc.1）" }
           # 執行檔的版本只用 主.次.修補（檢查新版本以它比較；預先發行版不會成為 latest，已安裝的 zing 收不到）
           $ver = $Matches[1]
-          $pre = [bool]$Matches[2]
           git fetch origin master
           git merge-base --is-ancestor $env:GITHUB_SHA origin/master
           if ($LASTEXITCODE -ne 0) { throw "標籤 $tag 的 commit 不在 master 上" }
           pwsh -NoProfile tools/set-version.ps1 $ver
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          "version=$ver" >> $env:GITHUB_OUTPUT
-          "prerelease=$($pre.ToString().ToLower())" >> $env:GITHUB_OUTPUT
 
       - name: 安裝 rust-toolchain.toml 指定的工具鏈
         run: |
@@ -192,31 +186,3 @@ jobs:
       name: zing-explore
       platforms: '{"windows-x86_64": "zing-explore-windows-x64.zip"}'
     secrets: inherit
-
-  version:
-    needs: [build, release]
-    if: github.ref_type == 'tag' && needs.build.outputs.prerelease != 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: 版本號 commit 回 master（chore(release)）
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # 發佈期間 master 可能又有新的 commit：在最新的 master 上改版本號
-          git fetch origin master
-          git checkout -f -B release-version origin/master
-          # 連 Cargo.lock 中本專案的版本一起改（不用 cargo：離線時快取不一定有每個平台的相依套件）
-          pwsh -NoProfile tools/set-version.ps1 $env:VERSION
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          git add Cargo.toml Cargo.lock
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) { Write-Host "master 的版本已是 $env:VERSION"; exit 0 }
-          git commit -m "chore(release): v$env:VERSION"
-          git push origin HEAD:master
-          if ($LASTEXITCODE -ne 0) { exit 1 }

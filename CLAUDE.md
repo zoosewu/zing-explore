@@ -39,12 +39,13 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - commit 訊息用慣例式提交（Conventional Commits）：第一行 `類型(範圍): 說明`（說明用繁體中文），類型為 feat、fix、perf、
   refactor、docs、test、build、ci、chore、style、revert，不相容的變更在冒號前加 `!`；內文照舊（效能結果表等）。
   Release 的說明由這些 commit 產生（`cliff.toml`，只列符合格式的）。`git config core.hooksPath tools/hooks` 啟用格式檢查。
-- 發佈：在 master 上 push `v<主.次.修補>` 標籤即可（不必先改 `Cargo.toml`；`-預先發行` 的標籤只建 prerelease，已安裝的 zing 收不到）。
+- 發佈：在 master 上先以 `pwsh tools/set-version.ps1 <主.次.修補>` 改版本號、commit `chore(release): v<版本>`，再 push master 與
+  `v<主.次.修補>` 標籤（`-預先發行` 的標籤只建 prerelease、不改版本號，已安裝的 zing 收不到）。
   `.github/workflows/release.yml` 的 build job 以標籤的版本號（`tools/set-version.ps1`）跑 clippy、單元測試、release 的冒煙測試、
   效能檢查，全部通過才把 `zing-explore-windows-x64.zip`、`perf.json` 上傳成 `release-windows`；release job 交給 zoo-release 的
   共用流程（`release.yml@v1`：簽章 `.sig`、`.sha256`、`latest.json`，說明由 git-cliff 依 `cliff.toml` 產生、後面接
-  `.github/release-notes.md`；檔名不含版本，`releases/latest/download/` 永遠是最新版），最後 version job 把版本號以
-  `chore(release): v<版本>` commit 回 master（之後本機要先 `git pull`）。簽章的 secrets（`ZOO_SIGNING_KEY`、
+  `.github/release-notes.md`；檔名不含版本，`releases/latest/download/` 永遠是最新版）。CI 不把版本號推回 master
+  （ruleset 的必要檢查 `agreement / agreement` 只讓 repo 管理員略過）。簽章的 secrets（`ZOO_SIGNING_KEY`、
   `ZOO_SIGNING_PASSWORD`）由使用者設定。CI 的效能基準是在同一次執行、同一台機器上和上一個 Release 的 zing.exe 交替量（`perf.ps1 -CompareExe`；
   每次分到的機器快慢差很多，拿別台量的結果比較會誤判；同一台也會在量測途中變慢，先後各量一輪也會誤判），量不到時才用 Release 附的 `perf.json`；不用 `perf/baseline.json`。
   相對容差 15%；刻意接受的退步以手動執行（選標籤、勾選 allow_regression）發佈。
