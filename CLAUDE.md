@@ -195,7 +195,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   NTFS 索引服務是開關（`Kind::IndexService`：開＝安裝、關＝確認後移除，下方一列是服務狀態 `App::index_note`），
   「關於」頁（最後一頁，依 zoo-release 的 docs/UI.md）：`Kind::About` 展開成名稱與版本（「檢查更新」）、介紹、更新的狀態
   （`App::about_status`，文字與按鈕）三列，`Kind::AboutLinks` 是連結，`Kind::OtherProjects` 是作者的其他專案（about.rs，
-  進入這一頁時讀 apex-code 的專案清單，讀不到就不顯示）；一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分；
+  進入這一頁時讀 apex-code 的專案清單，讀不到時沿用過期的快取、都沒有就不顯示；連網測試 `cargo test -p zing-app other_projects_live -- --ignored --nocapture`）；一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分；
   命令 `index.status`、`update.check` 開啟設定並捲到那一列（`open_settings_on`），不只在狀態列顯示。項目定義在
   `zing_core::prefs::PREFS`，新增設定時同步加上 `Config::pref_value`／
   `set_pref`；改變後的副作用只寫在 `App::apply_config`（比較新舊設定，設定頁與 `config.reload` 共用）。寫回 config.toml 只改那一行（`prefs::write_pref`，保留註解），改不了（行內表、

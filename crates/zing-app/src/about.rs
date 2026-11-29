@@ -4,7 +4,7 @@
 //!   （`%LOCALAPPDATA%\zing-explore\projects\`），否則下載 `projects.json` 與每個專案的封面（第一張截圖），
 //!   再以 Shell 的縮圖解碼成點陣圖（`thumbs::shell_image`）。
 //! - 依 apex-code 的 API 指引：不認得的欄位略過；介面語言是繁體中文時用 `zh-TW`，其他用 `en`；排除自己。
-//! - 讀取失敗就不顯示整個區塊；結果只留在記憶體（整個程序一份），同一次執行不重複下載。
+//! - 下載失敗時沿用過期的快取，都沒有就不顯示整個區塊；結果只留在記憶體（整個程序一份），同一次執行不重複下載。
 //! - 隔離模式（效能、冒煙測試）不連網：冒煙測試以 `TEST_PROJECTS` 提供專案。
 
 use std::path::PathBuf;
@@ -45,17 +45,21 @@ fn fresh(p: &std::path::Path) -> bool {
     std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < CACHE_SECS)
 }
 
-/// 讀快取或下載（下載的同時寫入快取）
+/// 讀快取或下載（下載的同時寫入快取）；下載失敗時沿用過期的快取（API 文件的建議）
 fn cached_or_download(path: &std::path::Path, url: &str) -> Option<Vec<u8>> {
     if fresh(path)
         && let Ok(b) = std::fs::read(path)
     {
         return Some(b);
     }
-    let bytes = crate::update::http::get_bytes(url).ok()?;
-    let _ = path.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(path, &bytes);
-    Some(bytes)
+    match crate::update::http::get_bytes(url) {
+        Ok(bytes) => {
+            let _ = path.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(path, &bytes);
+            Some(bytes)
+        }
+        Err(_) => std::fs::read(path).ok(),
+    }
 }
 
 /// `projects.json` 的內容 → 自己以外的專案（沒有封面）
@@ -173,5 +177,34 @@ mod tests {
         assert_eq!(cover_url(&v, "zing-explore", "en"), None, "沒有截圖");
         assert!(parse("not json", Lang::En, "x").is_empty());
         assert!(parse(r#"{"projects": 3}"#, Lang::En, "x").is_empty());
+    }
+
+    /// 下載失敗時沿用過期的快取，沒有快取就是 None
+    #[test]
+    fn stale_cache_when_offline() {
+        let dir = zing_core::testdir::dir().join("zing-about-stale");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("projects.json");
+        let _ = std::fs::remove_file(&file);
+        let bad = "https://invalid.invalid/projects.json";
+        assert_eq!(cached_or_download(&file, bad), None);
+        std::fs::write(&file, b"old").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(CACHE_SECS + 60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
+        assert!(!fresh(&file));
+        assert_eq!(cached_or_download(&file, bad).as_deref(), Some(&b"old"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 連網：讀真的 apex-code 清單與封面（`cargo test -p zing-app other_projects_live -- --ignored --nocapture`）
+    #[test]
+    #[ignore]
+    fn other_projects_live() {
+        let list = load();
+        for p in &list {
+            println!("{} | {} | {} | 封面 {:?}", p.id, p.name, p.tagline, p.cover.as_ref().map(|c| (c.w, c.h)));
+        }
+        assert!(!list.is_empty() && list.iter().all(|p| p.id != "zing-explore"));
+        assert!(list.iter().any(|p| p.cover.is_some()), "至少一張封面");
     }
 }
