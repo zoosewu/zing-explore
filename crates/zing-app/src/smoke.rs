@@ -6302,11 +6302,13 @@ function smoke_auto() end
                 id: id.into(),
                 name: name.into(),
                 tagline: tagline.into(),
+                platforms: vec!["Windows".into(), "macOS".into()],
                 url: format!("https://github.com/zoosewu/{id}"),
                 cover: None,
             };
             *crate::about::TEST_PROJECTS.lock().unwrap() = Some(vec![
-                project("zoo-type", "Zoo Type", "輸入法"),
+                // 很長的介紹：換行、卡片變高，不截斷
+                project("zoo-type", "Zoo Type", &"大千排列的繁體注音輸入法，".repeat(8)),
                 project("zoo-downloader", "Zoo Downloader", "下載工具"),
                 project("waypoint", "waypoint", "書籤"),
             ]);
@@ -6322,9 +6324,19 @@ function smoke_auto() end
             expect("橫幅的目標", a.layout.banner.as_ref().map(|b| b.targets.len()), Some(4))?;
             let rows = a.settings_page().map(|p| p.rows()).unwrap_or_default();
             expect("其他專案的副標題", rows.contains(&Row::Section("作者的其他專案")), true)?;
-            // 兩個一列（zoo-release 的 docs/ui-layout.svg）：三個專案是兩組
+            // 兩個一列（zoo-release 的 docs/ui-layout.svg）：三個專案是兩組；介紹很長的那一組比較高
+            let page = a.settings_page().ok_or("設定")?;
+            expect("其他專案的組數", page.project_rows.len(), 2)?;
+            let (tall, short) = (page.group_rows(0), page.group_rows(1));
+            if tall <= short || short < crate::prefspage::PROJECT_LINES {
+                return Err(format!("每組的列數：{tall}、{short}"));
+            }
             let lines = rows.iter().filter(|r| matches!(r, Row::Project(..))).count();
-            expect("其他專案的列", lines, 2 * crate::prefspage::PROJECT_LINES)?;
+            expect("其他專案的列", lines, tall + short)?;
+            // 副標題右側的「查看全部」是一個目標
+            let section = rows.iter().position(|r| *r == Row::Section("作者的其他專案"));
+            let see_all = section.zip(a.layout.side_panel).map_or(0, |(k, panel)| a.settings_targets(panel, crate::sidepanel::Line::Row(k)).len());
+            expect("查看全部", see_all, 1)?;
             let cards = |g: usize| {
                 let k = rows.iter().position(|r| matches!(r, Row::Project(_, x, 0) if *x == g));
                 let panel = a.layout.side_panel;

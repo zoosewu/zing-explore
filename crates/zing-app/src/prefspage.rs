@@ -15,7 +15,9 @@
 //! - 其他設定（工具列按鈕、縮圖產生器、快速鍵…）以列出的命令開啟對應的編輯器。
 //! - 最後一頁「關於」（zoo-release 的 docs/UI.md）：名稱、版本與「檢查更新」、一句話介紹、更新的狀態與它的按鈕
 //!   （update.rs 的 `about_status`）、自動檢查更新、連結（版本說明・原始碼・回報問題・授權）、作者的其他專案
-//!   （about.rs，進入這一頁時讀取，讀不到就不顯示）。一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分。
+//!   （about.rs，進入這一頁時讀取，讀不到就不顯示；兩個一列，卡片是正方形的封面、名稱、會換行的介紹、可執行的平台，
+//!   卡片的高度依介紹的行數（`App::sync_project_rows`）；副標題右側「查看全部」開啟作品集）。
+//!   一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分。
 
 use zing_core::prefs::{BUILTIN_THEMES, Kind, PREFS, choice_label, groups, toml_literal};
 
@@ -32,6 +34,12 @@ use crate::window;
 
 /// 「指定的分頁」的按鈕
 const USE_CURRENT_TABS: &str = tr_key!("使用目前的分頁");
+/// 作者的其他專案的副標題（右側有「查看全部」）
+const OTHER_PROJECTS: &str = tr_key!("作者的其他專案");
+/// 「查看全部」開啟的作品集（apex-code 的 docs/API.md）
+const ALL_PROJECTS_URL: &str = "https://zoosewu.github.io/apex-code/";
+/// 其他專案卡片左邊正方形封面的邊長（zoo-release 的 docs/ui-layout.svg）
+const COVER: f32 = 64.0;
 /// 對話框的大小（視窗太小時縮小）
 pub const DIALOG_W: f32 = 680.0;
 pub const DIALOG_H: f32 = 620.0;
@@ -47,9 +55,11 @@ pub struct SettingsPage {
     pub slow: Vec<SlowExt>,
     /// 作者的其他專案（進入「關於」時讀取，about.rs）
     pub projects: Vec<crate::about::Project>,
+    /// 其他專案每一組佔幾列（依介紹換行後的高度，`App::sync_project_rows`；還沒量時是 `PROJECT_LINES`）
+    pub project_rows: Vec<usize>,
 }
 
-/// 其他專案每個佔幾列（封面與名稱、介紹）
+/// 其他專案每一組至少佔幾列（放得下封面）
 pub const PROJECT_LINES: usize = 3;
 /// 其他專案一列放幾個（zoo-release 的 docs/ui-layout.svg）
 pub const PROJECT_COLUMNS: usize = 2;
@@ -74,7 +84,7 @@ pub enum Row {
     UpdateStatus(usize),
     /// 連結：版本說明、原始碼、回報問題、授權（`Kind::AboutLinks`）
     Links(usize),
-    /// 作者的其他專案（`Kind::OtherProjects`）：第 g 組（`PROJECT_COLUMNS` 個專案並排）的第 n 列（0–2）
+    /// 作者的其他專案（`Kind::OtherProjects`）：第 g 組（`PROJECT_COLUMNS` 個專案並排）的第 n 列（`group_rows`）
     Project(usize, usize, usize),
 }
 
@@ -100,6 +110,11 @@ impl SettingsPage {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// 其他專案第 g 組佔幾列
+    pub fn group_rows(&self, g: usize) -> usize {
+        self.project_rows.get(g).copied().unwrap_or(PROJECT_LINES)
     }
 
     pub fn rows(&self) -> Vec<Row> {
@@ -129,7 +144,7 @@ impl SettingsPage {
                 }
                 Kind::OtherProjects => {
                     let groups = self.projects.len().div_ceil(PROJECT_COLUMNS);
-                    out.extend((0..groups).flat_map(|g| (0..PROJECT_LINES).map(move |n| Row::Project(i, g, n))));
+                    out.extend((0..groups).flat_map(|g| (0..self.group_rows(g)).map(move |n| Row::Project(i, g, n))));
                     continue;
                 }
                 _ => {}
@@ -317,10 +332,16 @@ impl App {
     fn settings_parts(&self, row: Row, rr: Rect) -> Vec<Rect> {
         match row {
             Row::AboutTitle(_) => vec![self.row_button(rr, UpdateAction::Check.label())],
+            // 作者的其他專案的副標題：右側的「查看全部」
+            Row::Section(OTHER_PROJECTS) => {
+                let w = self.gfx.measure(&Self::all_projects_label(), Font::Text);
+                vec![Rect::new(rr.r - 8.0 - w, rr.t + 4.0, rr.r - 8.0, rr.b)]
+            }
             // 其他專案：這一組的卡片
             Row::Project(_, g, 0) => {
-                let n = self.settings_page().map_or(0, |p| p.projects.len().saturating_sub(g * PROJECT_COLUMNS).min(PROJECT_COLUMNS));
-                (0..n).map(|j| self.project_card(rr, j).0).collect()
+                let Some(page) = self.settings_page() else { return Vec::new() };
+                let n = page.projects.len().saturating_sub(g * PROJECT_COLUMNS).min(PROJECT_COLUMNS);
+                (0..n).map(|j| self.project_card(rr, j, page.group_rows(g)).0).collect()
             }
             Row::UpdateStatus(_) => {
                 let labels: Vec<&'static str> = self.about_status().actions.iter().map(|a| a.label()).collect();
@@ -343,14 +364,60 @@ impl App {
         }
     }
 
-    /// 其他專案第 j 欄的卡片（第一列起佔 `PROJECT_LINES` 列）與封面的位置
-    fn project_card(&self, first: Rect, j: usize) -> (Rect, Rect) {
+    /// 「查看全部 →」
+    fn all_projects_label() -> String {
+        format!("{} →", tr!("查看全部"))
+    }
+
+    /// 其他專案第 j 欄的卡片（第一列起佔 `lines` 列）與左上角正方形封面的位置
+    fn project_card(&self, first: Rect, j: usize, lines: usize) -> (Rect, Rect) {
         const GAP: f32 = 8.0;
         let w = (first.w() - GAP * (PROJECT_COLUMNS - 1) as f32) / PROJECT_COLUMNS as f32;
         let l = first.l + (w + GAP) * j as f32;
-        let card = Rect::new(l, first.t, l + w, first.t + self.row_h() * PROJECT_LINES as f32);
-        let h = card.h() - 12.0;
-        (card, Rect::new(card.l + 8.0, card.t + 6.0, card.l + 8.0 + (h * 1.6).round(), card.b - 6.0))
+        let card = Rect::new(l, first.t, l + w, first.t + self.row_h() * lines as f32);
+        (card, Rect::new(card.l + 8.0, card.t + 6.0, card.l + 8.0 + COVER, card.t + 6.0 + COVER))
+    }
+
+    /// 卡片中文字的範圍（封面右邊）：名稱、介紹（換行）、平台（一行）
+    fn project_text(&self, card: Rect, cover: Rect) -> (Rect, f32, f32) {
+        let x = cover.r + 12.0;
+        let rh = self.row_h();
+        (Rect::new(x, card.t + 4.0, card.r - 8.0, card.t + 4.0 + rh), (card.r - 8.0 - x).max(1.0), (rh * 0.85).round())
+    }
+
+    /// 依介紹換行後的高度決定其他專案每一組佔幾列（設定的「關於」開著時，每次繪製前；寬度隨視窗改變）
+    pub fn sync_project_rows(&mut self, panel: Rect) {
+        let Some(page) = self.settings_page() else { return };
+        if page.projects.is_empty() {
+            return;
+        }
+        let list = self.settings_layout(panel).list;
+        let rh = self.row_h();
+        let rows: Vec<usize> = page
+            .projects
+            .chunks(PROJECT_COLUMNS)
+            .map(|group| {
+                group
+                    .iter()
+                    .enumerate()
+                    .map(|(j, p)| {
+                        let (card, cover) = self.project_card(list, j, PROJECT_LINES);
+                        let (name, w, plat_h) = self.project_text(card, cover);
+                        let tagline = if p.tagline.is_empty() { 0.0 } else { self.gfx.text_height(&p.tagline, Font::Wrap, w) };
+                        let plat = if p.platforms.is_empty() { 0.0 } else { plat_h };
+                        let h = (name.b - card.t + tagline + plat + 6.0).max(COVER + 12.0);
+                        (h / rh).ceil() as usize
+                    })
+                    .max()
+                    .unwrap_or(PROJECT_LINES)
+                    .max(PROJECT_LINES)
+            })
+            .collect();
+        if let Some(page) = self.settings_page_mut()
+            && page.project_rows != rows
+        {
+            page.project_rows = rows;
+        }
     }
 
 
@@ -395,7 +462,7 @@ impl App {
                             return Hit::SettingsPart(k - n, j);
                         }
                     }
-                    Some(&row @ (Row::AboutTitle(_) | Row::UpdateStatus(_) | Row::Links(_))) => {
+                    Some(&row @ (Row::AboutTitle(_) | Row::UpdateStatus(_) | Row::Links(_) | Row::Section(OTHER_PROJECTS))) => {
                         let (rr, _) = self.settings_row_rects(pl.list, k, page.scroll);
                         if let Some(n) = self.settings_parts(row, rr).iter().position(|r| r.contains(x, y)) {
                             return Hit::SettingsPart(k, n);
@@ -426,7 +493,13 @@ impl App {
                     // 「檢查更新」停用時沒有目標
                     Some(Row::AboutTitle(_)) if !self.can_check_update() => Vec::new(),
                     // 其他專案：每張卡片是一個目標（在第一列）
-                    Some(&row @ (Row::AboutTitle(_) | Row::UpdateStatus(_) | Row::Links(_) | Row::Project(_, _, 0))) => {
+                    Some(
+                        &row @ (Row::AboutTitle(_)
+                        | Row::UpdateStatus(_)
+                        | Row::Links(_)
+                        | Row::Project(_, _, 0)
+                        | Row::Section(OTHER_PROJECTS)),
+                    ) => {
                         self.settings_parts(row, rr).into_iter().enumerate().map(|(n, r)| (Hit::SettingsPart(k, n), r)).collect()
                     }
                     _ => Vec::new(),
@@ -497,6 +570,9 @@ impl App {
                         if let Some((_, url)) = Self::about_links().into_iter().nth(n) {
                             crate::services::launch(&self.notifier, url, None, None, None, crate::services::Show::Normal);
                         }
+                    }
+                    Some(Row::Section(OTHER_PROJECTS)) => {
+                        crate::services::launch(&self.notifier, ALL_PROJECTS_URL.into(), None, None, None, crate::services::Show::Normal);
                     }
                     Some(Row::Project(_, g, _)) => {
                         if let Some(url) = page.projects.get(g * PROJECT_COLUMNS + n).map(|p| p.url.clone()) {
@@ -635,8 +711,11 @@ impl App {
         let rows = page.rows();
         for (k, row) in rows.iter().enumerate() {
             let (rr, value) = self.settings_row_rects(pl.list, k, page.scroll);
-            // 其他專案的卡片從第一列畫到第三列
-            let extra = if matches!(row, Row::Project(_, _, 0)) { self.row_h() * (PROJECT_LINES - 1) as f32 } else { 0.0 };
+            // 其他專案的卡片從第一列畫到這一組的最後一列
+            let extra = match row {
+                Row::Project(_, g, 0) => self.row_h() * (page.group_rows(*g) - 1) as f32,
+                _ => 0.0,
+            };
             if rr.b + extra < pl.list.t || rr.t > pl.list.b {
                 continue;
             }
@@ -647,7 +726,17 @@ impl App {
                     if matches!(rows.get(k + 1), Some(Row::Project(..))) {
                         g.fill(Rect::new(rr.l, rr.t, rr.r, rr.t + 1.0), c.border);
                     }
-                    g.text(zing_core::i18n::tr(name), Font::Bold, Rect::new(rr.l, rr.t + 4.0, rr.r, rr.b), c.text_secondary)
+                    let parts = self.settings_parts(*row, rr);
+                    let right = parts.first().map_or(rr.r, |r| r.l - 8.0);
+                    g.text(zing_core::i18n::tr(name), Font::Bold, Rect::new(rr.l, rr.t + 4.0, right, rr.b), c.text_secondary);
+                    // 「查看全部」：與連結相同，一般的文字色、游標停住時加底線
+                    if let Some(r) = parts.first() {
+                        let hot = self.hover == Hit::SettingsPart(k, 0);
+                        g.text(&Self::all_projects_label(), Font::Text, *r, if hot { c.text } else { c.text_secondary });
+                        if hot {
+                            g.hline(r.l, r.r, (r.t + r.h() / 2.0 + self.theme.font.size * 0.75).round(), c.text);
+                        }
+                    }
                 }
                 Row::Status(_) => {
                     let (text, error) = match (&self.index_note, self.index_installed) {
@@ -799,10 +888,9 @@ impl App {
                     }
                 }
                 Row::Project(_, gi, 0) => {
-                    let rh = self.row_h();
                     for j in 0..PROJECT_COLUMNS {
                         let Some(proj) = page.projects.get(gi * PROJECT_COLUMNS + j) else { break };
-                        let (card, cover) = self.project_card(rr, j);
+                        let (card, cover) = self.project_card(rr, j, page.group_rows(gi));
                         if self.hover == Hit::SettingsPart(k, j) {
                             g.fill_round(card, radius, c.hover);
                         }
@@ -811,9 +899,15 @@ impl App {
                             g.keyed_image(&format!("about-cover:{}", proj.id), px, cover, 1.0);
                         }
                         g.stroke_round(cover, radius, c.border, 1.0);
-                        let x = cover.r + 14.0;
-                        g.text(&proj.name, Font::Bold, Rect::new(x, card.t + 4.0, card.r - 8.0, card.t + 4.0 + rh), c.text);
-                        g.text(&proj.tagline, Font::Text, Rect::new(x, card.t + 4.0 + rh, card.r - 8.0, card.b - 4.0), c.text_secondary);
+                        let (name, w, plat_h) = self.project_text(card, cover);
+                        g.text(&proj.name, Font::Bold, name, c.text);
+                        // 介紹放不下就換行，不截斷（apex-code 的 docs/API.md）
+                        let th = if proj.tagline.is_empty() { 0.0 } else { g.text_height(&proj.tagline, Font::Wrap, w) };
+                        g.text(&proj.tagline, Font::Wrap, Rect::new(name.l, name.b, name.r, name.b + th), c.text_secondary);
+                        if !proj.platforms.is_empty() {
+                            let t = name.b + th;
+                            g.text(&proj.platforms.join(" · "), Font::Small, Rect::new(name.l, t, name.r, t + plat_h), c.text_secondary);
+                        }
                     }
                 }
                 Row::Project(..) => {}

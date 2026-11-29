@@ -22,7 +22,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
-    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_EMERGENCY_BREAK, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_TRIMMING_GRANULARITY_NONE, DWRITE_WORD_WRAPPING_EMERGENCY_BREAK, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
     IDWriteFontCollection, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
@@ -146,6 +147,8 @@ pub enum Font {
     Mono,
     /// 縮圖下方的檔名：置中、可換行（長檔名在任意字元處斷行），超出兩行以省略號結尾
     Caption,
+    /// 一段說明：靠左、從上方開始、放不下就換行，不截斷（高度以 `Gfx::text_height` 量）
+    Wrap,
 }
 
 /// Fluent 圖示字型的字碼（Segoe Fluent Icons / Segoe MDL2 Assets 共用）
@@ -331,6 +334,14 @@ impl Gfx {
             caption.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
         }
         map.insert(Font::Caption, caption);
+        let wrap = mk(&family, DWRITE_FONT_WEIGHT_NORMAL, size, DWRITE_TEXT_ALIGNMENT_LEADING)?;
+        unsafe {
+            wrap.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+            wrap.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+            let none = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_NONE, delimiter: 0, delimiterCount: 0 };
+            wrap.SetTrimming(&none, None)?;
+        }
+        map.insert(Font::Wrap, wrap);
         Ok(Formats { map })
     }
 
@@ -782,6 +793,20 @@ impl Gfx {
     pub fn pop_clip(&self) {
         if let Some(rt) = &self.rt {
             unsafe { rt.PopAxisAlignedClip() };
+        }
+    }
+
+    /// 文字在寬度 `width` 內換行後的高度（DIP；`Font::Wrap`）
+    pub fn text_height(&self, s: &str, font: Font, width: f32) -> f32 {
+        let w16: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            self.dw
+                .CreateTextLayout(&w16, &self.formats.map[&font], width.max(1.0), 100_000.0)
+                .and_then(|layout| {
+                    let mut m = DWRITE_TEXT_METRICS::default();
+                    layout.GetMetrics(&mut m).map(|_| m.height)
+                })
+                .unwrap_or(self.formats.map[&font].GetFontSize() * 1.4)
         }
     }
 

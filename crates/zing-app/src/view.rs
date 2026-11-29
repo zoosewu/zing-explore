@@ -626,6 +626,9 @@ impl App {
     /// 只繪製（效能測試量的就是這一段）；平常經 `frame`
     pub fn render(&mut self) {
         let lay = self.compute_layout();
+        if let Some(sp) = lay.side_panel {
+            self.sync_project_rows(sp);
+        }
         if let Some(r) = lay.terminal {
             self.sync_terminal_size(r);
         }

@@ -3,7 +3,8 @@
 //! - 進入「關於」分頁時才讀取（`App::load_other_projects`），在自己的執行緒：先用一天內的快取
 //!   （`%LOCALAPPDATA%\zing-explore\projects\`），否則下載 `projects.json` 與每個專案的封面（第一張截圖），
 //!   再以 Shell 的縮圖解碼成點陣圖（`thumbs::shell_image`）。
-//! - 依 apex-code 的 API 指引：不認得的欄位略過；介面語言是繁體中文時用 `zh-TW`，其他用 `en`；排除自己。
+//! - 依 apex-code 的 API 指引：不認得的欄位與值略過；介面語言是繁體中文時用 `zh-TW`，其他用 `en`；排除自己；
+//!   可執行的平台（`platforms`）依 API.md 的對照表顯示名稱。
 //! - 下載失敗時沿用過期的快取，都沒有就不顯示整個區塊；結果只留在記憶體（整個程序一份），同一次執行不重複下載。
 //! - 隔離模式（效能、冒煙測試）不連網：冒煙測試以 `TEST_PROJECTS` 提供專案。
 
@@ -17,7 +18,7 @@ use crate::services::Msg;
 const PROJECTS_URL: &str = "https://zoosewu.github.io/apex-code/api/v1/projects.json";
 /// 快取多久（API 文件建議使用端自行快取，例如一天）
 const CACHE_SECS: u64 = 24 * 60 * 60;
-/// 封面解碼的大小（畫在設定頁約 120×75）
+/// 封面解碼的大小（取中間的正方形，畫在設定頁 64×64）
 const COVER_PX: u32 = 256;
 
 /// 冒煙測試：有值時不連網，以這些專案（沒有封面）代替
@@ -32,6 +33,8 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub tagline: String,
+    /// 可執行的平台（顯示的名稱，依 API 的順序；不認得的值已略過）
+    pub platforms: Vec<String>,
     /// 點了開啟（repo）
     pub url: String,
     pub cover: Option<std::sync::Arc<IconPixels>>,
@@ -62,6 +65,20 @@ fn cached_or_download(path: &std::path::Path, url: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// 平台的值 → 顯示的名稱（apex-code 的 docs/API.md 的對照表；不認得的是 None）
+fn platform_name(value: &str, zh: bool) -> Option<&'static str> {
+    Some(match value {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        "browser" if zh => "瀏覽器",
+        "browser" => "Browser",
+        "vscode" => "VS Code",
+        "docker" => "Docker",
+        _ => return None,
+    })
+}
+
 /// `projects.json` 的內容 → 自己以外的專案（沒有封面）
 pub fn parse(json: &str, lang: zing_core::i18n::Lang, own_id: &str) -> Vec<Project> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
@@ -77,12 +94,32 @@ pub fn parse(json: &str, lang: zing_core::i18n::Lang, own_id: &str) -> Vec<Proje
             (id != own_id && url.starts_with("https://")).then(|| Project {
                 name: p.get("name").and_then(|n| n.as_str()).unwrap_or(&id).to_string(),
                 tagline: p.get("tagline").map(text).unwrap_or_default(),
+                platforms: p
+                    .get("platforms")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| platform_name(v.as_str()?, code == "zh-TW"))
+                    .map(String::from)
+                    .collect(),
                 id,
                 url,
                 cover: None,
             })
         })
         .collect()
+}
+
+/// 取中間的正方形（卡片左邊的封面是正方形的縮圖，zoo-release 的 docs/UI.md）
+fn square(px: &IconPixels) -> IconPixels {
+    let side = px.w.min(px.h);
+    let (x0, y0) = ((px.w - side) / 2, (px.h - side) / 2);
+    let mut bgra = Vec::with_capacity((side * side * 4) as usize);
+    for y in y0..y0 + side {
+        let start = ((y * px.w + x0) * 4) as usize;
+        bgra.extend_from_slice(&px.bgra[start..start + (side * 4) as usize]);
+    }
+    IconPixels { w: side, h: side, bgra }
 }
 
 /// 封面的網址（第一張截圖）
@@ -113,7 +150,7 @@ fn load() -> Vec<Project> {
         let safe: String = p.id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
         let file = dir.join(format!("{safe}-{code}.{ext}"));
         if cached_or_download(&file, &url).is_some() {
-            p.cover = crate::thumbs::shell_image(&file.to_string_lossy(), COVER_PX).map(std::sync::Arc::new);
+            p.cover = crate::thumbs::shell_image(&file.to_string_lossy(), COVER_PX).map(|px| std::sync::Arc::new(square(&px)));
         }
     }
     projects
@@ -159,6 +196,7 @@ mod tests {
             { "id": "zing-explore", "name": "zing-explore", "tagline": { "zh-TW": "檔案總管", "en": "File manager" },
               "links": { "repo": "https://github.com/zoosewu/zing-explore" }, "screenshots": [] },
             { "id": "zoo-type", "name": "Zoo Type", "tagline": { "zh-TW": "輸入法", "en": "Input method" }, "status": "new-value",
+              "platforms": ["windows", "browser", "amiga", "macos"],
               "links": { "repo": "https://github.com/zoosewu/zoo-type" },
               "screenshots": [ { "src": { "zh-TW": "https://x.test/zh.png", "en": "https://x.test/en.png" } } ] },
             { "id": "no-repo", "name": "壞的", "links": {} },
@@ -171,12 +209,23 @@ mod tests {
         let zh = parse(SAMPLE, Lang::ZhTw, "zing-explore");
         assert_eq!(zh.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["zoo-type"], "排除自己、沒有 repo、不是 https 的");
         assert_eq!((zh[0].name.as_str(), zh[0].tagline.as_str()), ("Zoo Type", "輸入法"));
-        assert_eq!(parse(SAMPLE, Lang::Ja, "zing-explore")[0].tagline, "Input method", "日文用英文");
+        assert_eq!(zh[0].platforms, ["Windows", "瀏覽器", "macOS"], "依 API 的順序、略過不認得的值");
+        let ja = parse(SAMPLE, Lang::Ja, "zing-explore");
+        assert_eq!((ja[0].tagline.as_str(), ja[0].platforms[1].as_str()), ("Input method", "Browser"), "日文用英文");
         let v: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
         assert_eq!(cover_url(&v, "zoo-type", "zh-TW").as_deref(), Some("https://x.test/zh.png"));
         assert_eq!(cover_url(&v, "zing-explore", "en"), None, "沒有截圖");
         assert!(parse("not json", Lang::En, "x").is_empty());
         assert!(parse(r#"{"projects": 3}"#, Lang::En, "x").is_empty());
+    }
+
+    #[test]
+    fn square_cover_takes_the_middle() {
+        // 4×2，每個像素的藍色是 x
+        let px = IconPixels { w: 4, h: 2, bgra: (0..2).flat_map(|_| (0..4u8).flat_map(|x| [x, 0, 0, 255])).collect() };
+        let sq = square(&px);
+        assert_eq!((sq.w, sq.h), (2, 2));
+        assert_eq!(sq.bgra.chunks(4).map(|p| p[0]).collect::<Vec<_>>(), [1, 2, 1, 2]);
     }
 
     /// 下載失敗時沿用過期的快取，沒有快取就是 None
@@ -202,7 +251,7 @@ mod tests {
     fn other_projects_live() {
         let list = load();
         for p in &list {
-            println!("{} | {} | {} | 封面 {:?}", p.id, p.name, p.tagline, p.cover.as_ref().map(|c| (c.w, c.h)));
+            println!("{} | {} | {} | {:?} | 封面 {:?}", p.id, p.name, p.tagline, p.platforms, p.cover.as_ref().map(|c| (c.w, c.h)));
         }
         assert!(!list.is_empty() && list.iter().all(|p| p.id != "zing-explore"));
         assert!(list.iter().any(|p| p.cover.is_some()), "至少一張封面");
