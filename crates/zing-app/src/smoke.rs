@@ -2749,20 +2749,25 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         }
         expect("貼上", c.note("tip_paste").is_some_and(|t| t.starts_with("貼上")), true)
     }));
-    // 截圖：不送滑鼠訊息（不會收到 WM_MOUSELEAVE），直接設定游標所在的按鈕
+    // 截圖：不送滑鼠訊息（不會收到 WM_MOUSELEAVE），直接設定游標所在的按鈕。真實游標停在視窗上時，
+    // 系統補送的 WM_MOUSEMOVE 會把提示換成游標下的東西：檢查時不在就重新設定、等下一輪
+    fn tip_on_delete(a: &mut App) {
+        a.layout = a.compute_layout();
+        let k = a.layout.cmdbar.as_ref().and_then(|b| b.buttons.iter().position(|(i, _, _)| a.config.cmdbar[*i].cmd == "file.delete"));
+        if let Some(k) = k {
+            let hit = crate::view::Hit::CmdButton(k);
+            a.update_tip(&hit);
+            a.hover = hit;
+            a.on_tip_timer();
+        }
+    }
     v.push(step("截圖：提示（不能用的原因在第二行）", |_| {
-        with_app(|a| {
-            a.layout = a.compute_layout();
-            let k = a.layout.cmdbar.as_ref().and_then(|b| b.buttons.iter().position(|(i, _, _)| a.config.cmdbar[*i].cmd == "file.delete"));
-            if let Some(k) = k {
-                let hit = crate::view::Hit::CmdButton(k);
-                a.update_tip(&hit);
-                a.hover = hit;
-                a.on_tip_timer();
-            }
-        });
+        with_app(tip_on_delete);
     }, |c, a| {
-        expect("提示", a.tip.as_ref().is_some_and(|t| t.shown && t.text.detail.is_some()), true)?;
+        if !a.tip.as_ref().is_some_and(|t| t.shown && t.text.detail.is_some()) {
+            tip_on_delete(a);
+            return Err("提示被游標換掉，重新設定".into());
+        }
         screenshot(c, "19-提示")
     }));
     // 右鍵選單本身無法在程序內測試（會搶前景）：確認游標停住後 ShellHost 真的預先建好選單
@@ -6101,13 +6106,22 @@ function smoke_auto() end
                 let from = with_app(|a| (a.active_pane, a.panes[a.active_pane].active)).and_then(|(p, t)| tab_pos(p, t, 0.5));
                 let Some(from) = from else { return };
                 let Some(to) = point_over_other_strip(c.hwnd) else { return };
+                c.notes.push(("drag_to", format!("{},{}", to.0, to.1)));
                 let h = c.hwnd;
                 send(h, WM_MOUSEMOVE, 0, mouse_lparam(h, from));
                 send(h, WM_LBUTTONDOWN, MK_LBUTTON.0 as usize, mouse_lparam(h, from));
                 send(h, WM_MOUSEMOVE, MK_LBUTTON.0 as usize, mouse_lparam(h, to));
             },
-            |_, a| {
+            |c, a| {
                 let p = probe_others(a).ok_or("其他視窗沒有回答")?;
+                if p.tab_insert != Some((0, p.tabs)) {
+                    // 按下時擷取滑鼠，系統依真實游標的位置補送 WM_MOUSEMOVE：游標停在這個視窗上時
+                    // 拖曳被當成回到自己的視窗、標示被拿掉。再移到目標一次，等那個視窗下一輪回答
+                    let to = c.note("drag_to").and_then(|s| s.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))));
+                    if let Some((x, y)) = to {
+                        a.on_mouse_move(x, y);
+                    }
+                }
                 expect("插入的位置（最後面）", p.tab_insert, Some((0, p.tabs)))
             },
         )
