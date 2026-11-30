@@ -212,6 +212,17 @@ impl App {
         }
     }
 
+    /// 對話框與右側面板的底：底色（`radius` 是 0 時不畫圓角）加上主題的 `[image.dialog]`
+    pub fn paint_panel_bg(&self, r: crate::gfx::Rect, radius: f32) {
+        let surface = self.theme.color.surface;
+        if radius > 0.0 {
+            self.gfx.fill_round(r, radius, surface);
+        } else {
+            self.gfx.fill(r, surface);
+        }
+        self.paint_skin(zing_core::theme::Skin::Dialog, r, radius);
+    }
+
     /// 任意路徑的圖片畫在 `r`（命令列按鈕個別的背景圖片）；強度同主題的命令列按鈕
     pub fn paint_image_skin(&self, path: &str, skin: zing_core::theme::Skin, r: crate::gfx::Rect, radius: f32) {
         self.draw_image(path, 0, SKIN_PX, r, radius, self.theme.image.skin(skin).strength / 100.0);

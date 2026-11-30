@@ -709,7 +709,7 @@ impl App {
         let g = &self.gfx;
         let radius = self.theme.metrics.radius;
         let tr = zing_core::i18n::tr;
-        g.fill(r, c.surface);
+        self.paint_panel_bg(r, 0.0);
         let pl = self.theme_panel_layout(r);
         let dirty = self.theme != ed.original;
         let title = tr!("主題：{name}", name = self.theme_display_name());

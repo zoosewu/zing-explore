@@ -104,7 +104,7 @@ impl App {
         g.fill(Rect::new(0.0, 0.0, ww, wh), zing_core::theme::Color { r: 0, g: 0, b: 0, a: 96 });
         let card = lay.card;
         g.fill_round(Rect::new(card.l - 2.0, card.t, card.r + 2.0, card.b + 4.0), radius + 2.0, zing_core::theme::Color { r: 0, g: 0, b: 0, a: 48 });
-        g.fill_round(card, radius, col.surface);
+        self.paint_panel_bg(card, radius);
         g.stroke_round(card, radius, col.border, 1.0);
         let line_h = self.row_h() + 2.0;
         for (n, line) in c.message.lines().enumerate() {

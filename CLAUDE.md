@@ -106,9 +106,9 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   主畫面各區域的底色經 `set_glass` 改成半透明（不透明度 1 − 強度），浮在上面的（選單、對話框、右側面板、作業佇列、
   提示）維持不透明；沒有圖片時繪製流程不變。新增主畫面的區域時畫在 `set_glass(false)` 之前，新增浮在上面的畫在之後。
   設為資料夾背景是檔案作業 `FileOp::SetBackground`（舊的送進資源回收筒、可以復原），匯出主題時圖片以 base64 包進 .zingtheme。
-  物件的圖片（`theme::Skin`：分頁、命令列按鈕、底部按鈕、開關、下拉選單、選取、游標停住）一律經 `App::paint_skin`
+  物件的圖片（`theme::Skin`：分頁、命令列按鈕、底部按鈕、開關、下拉選單、選取、游標停住、對話框與右側面板）一律經 `App::paint_skin`
   畫在物件的底色之後、文字之前（圓角以點陣圖筆刷裁切，不透明度是強度，解碼成長邊 `SKIN_PX`）；新增這些物件的畫法時
-  （例：另一種開關）也經它，下拉選單的值經 `App::paint_dropdown`、開關經 `App::paint_switch`。命令列按鈕自己的背景圖片
+  （例：另一種開關）也經它，下拉選單的值經 `App::paint_dropdown`、開關經 `App::paint_switch`，對話框與右側面板的底經 `App::paint_panel_bg`（新增對話框或面板時也經它）。命令列按鈕自己的背景圖片
   是 toolbar.toml 的 `background`（`paint_image_skin`）。點陣圖建好後就釋放解碼的像素（裝置重設時重新解碼）。
 - 單行輸入框（`App::edit`，一次一個）的每種行為都在 `edit.rs` 的 `EditKind`：按鍵與失去焦點（`subclass_data`）、
   內容改變（`edit_changed`）、結束（`finish_edit`）、是否屬於右側面板；那裡的 match 不用 `_`。window.rs 只建立輸入框、轉送訊息。

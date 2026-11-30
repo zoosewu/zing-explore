@@ -5803,13 +5803,13 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     let skin_file = || crate::settings::themes_dir().join("smoke-skin.bmp").to_string_lossy().into_owned();
     v.push(
         step(
-            "物件圖片：主題設定分頁、按鈕、開關、下拉選單、選取、游標停住的圖片",
+            "物件圖片：主題設定分頁、按鈕、開關、下拉選單、選取、游標停住、對話框的圖片",
             move |_| {
                 let _ = harness_io(|| std::fs::create_dir_all(crate::settings::themes_dir()));
                 let _ = harness_io(|| std::fs::write(skin_file(), gradient_bmp(240, 120, [200, 60, 140])));
                 with_app(|a| {
                     let mut t = a.theme.clone();
-                    for img in [&mut t.image.tab, &mut t.image.bar_button, &mut t.image.button, &mut t.image.toggle, &mut t.image.dropdown, &mut t.image.selection, &mut t.image.hover] {
+                    for img in [&mut t.image.tab, &mut t.image.bar_button, &mut t.image.button, &mut t.image.toggle, &mut t.image.dropdown, &mut t.image.selection, &mut t.image.hover, &mut t.image.dialog] {
                         img.file = "smoke-skin.bmp".into();
                         img.strength = 60.0;
                     }
@@ -5827,7 +5827,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         .slow(),
     );
     v.push(step("截圖：物件圖片（分頁、命令列、選取）", |_| {}, |c, _| screenshot(c, "37-物件圖片")));
-    v.push(step("物件圖片：設定對話框的按鈕、開關、下拉選單", |_| exec("settings.open"), |_, a| {
+    v.push(step("物件圖片：設定對話框的底、按鈕、開關、下拉選單", |_| exec("settings.open"), |_, a| {
         expect("設定開著", a.settings_page().is_some(), true)
     }));
     v.push(step("截圖：物件圖片（設定）", |_| {}, |c, _| screenshot(c, "38-物件圖片-設定")));

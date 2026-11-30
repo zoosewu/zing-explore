@@ -416,7 +416,7 @@ impl App {
         let c = &self.theme.color;
         let g = &self.gfx;
         let radius = self.theme.metrics.radius;
-        g.fill(r, c.surface);
+        self.paint_panel_bg(r, 0.0);
         let (title, list, buttons) = self.cmdbar_edit_layout(r);
         g.text(tr!("自訂命令列"), Font::Bold, title, c.text);
         let s = self.bar_search_rect(r);

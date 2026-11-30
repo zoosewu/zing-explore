@@ -555,7 +555,7 @@ impl App {
         let (w, h) = g.size();
         g.fill(Rect::new(0.0, 0.0, w, h), zing_core::theme::Color { r: 0, g: 0, b: 0, a: 128 });
         g.fill_round(Rect::new(r.l - 2.0, r.t, r.r + 2.0, r.b + 4.0), radius + 2.0, zing_core::theme::Color { r: 0, g: 0, b: 0, a: 48 });
-        g.fill_round(r, radius, c.surface);
+        self.paint_panel_bg(r, radius);
         g.stroke_round(r, radius, c.border, 1.0);
     }
 

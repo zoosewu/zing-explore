@@ -216,6 +216,8 @@ pub struct Images {
     pub dropdown: Image,
     pub selection: Image,
     pub hover: Image,
+    /// 對話框（設定、確認、歡迎畫面）與右側面板的底
+    pub dialog: Image,
 }
 
 impl Default for Images {
@@ -229,7 +231,8 @@ impl Default for Images {
             toggle: skin.clone(),
             dropdown: skin.clone(),
             selection: skin.clone(),
-            hover: skin,
+            hover: skin.clone(),
+            dialog: skin,
         }
     }
 }
@@ -251,6 +254,8 @@ pub enum Skin {
     Selection,
     /// 清單、樹狀列中游標停住的列
     Hover,
+    /// 對話框與右側面板
+    Dialog,
 }
 
 impl Images {
@@ -263,12 +268,13 @@ impl Images {
             Skin::Dropdown => &self.dropdown,
             Skin::Selection => &self.selection,
             Skin::Hover => &self.hover,
+            Skin::Dialog => &self.dialog,
         }
     }
 
     /// 所有的圖片（驗證、匯出用）
-    pub fn all(&self) -> [&Image; 8] {
-        [&self.window, &self.tab, &self.bar_button, &self.button, &self.toggle, &self.dropdown, &self.selection, &self.hover]
+    pub fn all(&self) -> [&Image; 9] {
+        [&self.window, &self.tab, &self.bar_button, &self.button, &self.toggle, &self.dropdown, &self.selection, &self.hover, &self.dialog]
     }
 }
 
@@ -576,6 +582,8 @@ pub const FIELDS: &[Field] = &[
     num(tr_key!("圖片"), tr_key!("選取圖片的強度"), &["image", "selection", "strength"], 0.0, 100.0, 5.0),
     image(tr_key!("游標停住的圖片"), &["image", "hover", "file"]),
     num(tr_key!("圖片"), tr_key!("游標停住圖片的強度"), &["image", "hover", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("對話框與面板的圖片"), &["image", "dialog", "file"]),
+    num(tr_key!("圖片"), tr_key!("對話框與面板圖片的強度"), &["image", "dialog", "strength"], 0.0, 100.0, 5.0),
 ];
 
 const fn image(label: &'static str, path: &'static [&'static str]) -> Field {
@@ -606,6 +614,7 @@ pub fn field_hint(f: &Field) -> Option<&'static str> {
         ["image", "dropdown", "file"] => return Some(tr!("設定裡從幾個值中選一個的下拉選單")),
         ["image", "selection", "file"] => return Some(tr!("檔案清單與樹狀列中選取的項目")),
         ["image", "hover", "file"] => return Some(tr!("檔案清單與樹狀列中游標停住的項目")),
+        ["image", "dialog", "file"] => return Some(tr!("設定、確認、歡迎畫面等對話框與右側面板的底")),
         ["image", _, "strength"] => return Some(tr!("圖片的不透明度：越高越明顯，文字也越不容易看清楚")),
         _ => {}
     }

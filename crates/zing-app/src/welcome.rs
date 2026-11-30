@@ -264,7 +264,7 @@ impl App {
         let card = lay.card;
         let shadow = zing_core::theme::Color { r: 0, g: 0, b: 0, a: 48 };
         g.fill_round(Rect::new(card.l - 2.0, card.t, card.r + 2.0, card.b + 4.0), radius + 2.0, shadow);
-        g.fill_round(card, radius, c.surface);
+        self.paint_panel_bg(card, radius);
         g.stroke_round(card, radius, c.border, 1.0);
         g.text(tr!("歡迎使用 zing-explore"), Font::Bold, lay.title, c.text);
         g.text(tr!("先調整幾個常用的設定，按「開始使用」套用；之後都能在設定頁（Ctrl+,）修改"), Font::Small, lay.subtitle, c.text_secondary);
