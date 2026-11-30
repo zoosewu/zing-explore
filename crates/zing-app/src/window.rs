@@ -823,13 +823,18 @@ fn run_modal(hwnd: HWND, modal: Modal) {
                 with_app(|a| a.set_bar_image(item, img));
             }
         }
-        Modal::ConfirmThemeOverwrite { name, text } => {
-            let msg = wide_z(&tr!("已有名為「{name}」的主題，要覆蓋嗎？", name));
+        Modal::PickThemeImage { field } => {
+            if let Some(img) = crate::thumbs::image_dialog(hwnd) {
+                with_app(|a| a.copy_theme_image(field, img));
+            }
+        }
+        Modal::ConfirmThemeOverwrite(t) => {
+            let msg = wide_z(&tr!("已有名為「{name}」的主題，要覆蓋嗎？", name = t.name));
             let ok = unsafe {
                 MessageBoxW(Some(hwnd), PCWSTR(msg.as_ptr()), PCWSTR(wide_z(tr!("匯入主題")).as_ptr()), MB_YESNO | MB_ICONQUESTION)
             } == IDYES;
             if ok {
-                with_app(|a| a.write_theme(name, text, true));
+                with_app(|a| a.write_theme(t.name, t.text, t.images, true));
             }
         }
     }

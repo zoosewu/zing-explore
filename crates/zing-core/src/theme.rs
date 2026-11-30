@@ -172,6 +172,41 @@ pub struct Effects {
     pub backdrop: Backdrop,
 }
 
+/// 主題的一張圖片（`[image.<物件>]`）
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Image {
+    /// themes 資料夾中的檔名；空字串是沒有圖片
+    pub file: String,
+    /// 圖片的強度（0–100）：區域的底色以 1 − 強度 的不透明度疊在圖片上
+    pub strength: f32,
+}
+
+impl Default for Image {
+    fn default() -> Self {
+        Image { file: String::new(), strength: 30.0 }
+    }
+}
+
+impl Image {
+    pub fn is_set(&self) -> bool {
+        !self.file.is_empty()
+    }
+
+    /// 疊在圖片上的底色的不透明度（0–1）
+    pub fn veil(&self) -> f32 {
+        1.0 - (self.strength / 100.0).clamp(0.0, 1.0)
+    }
+}
+
+/// 主題的圖片
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Images {
+    /// 整個視窗的背景（資料夾的 `.background.*` 在它的窗格中優先）
+    pub window: Image,
+}
+
 /// 介面外框的樣式（主題能改變的版面細節）
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -195,6 +230,7 @@ pub struct Theme {
     pub metrics: Metrics,
     pub effects: Effects,
     pub chrome: Chrome,
+    pub image: Images,
 }
 
 impl Colors {
@@ -318,6 +354,7 @@ impl Theme {
                 tab_accent: style == Style::Compact,
                 selection_after_icon: false,
             },
+            image: Images::default(),
         }
     }
 
@@ -381,6 +418,11 @@ impl Theme {
         if !sane(m.row_height, 12.0, 96.0) || !sane(m.tree_width, 80.0, 1200.0) {
             return Err(tr!("metrics 數值超出合理範圍").into());
         }
+        let img = &self.image.window;
+        if !sane(img.strength, 0.0, 100.0) {
+            return Err(tr!("圖片的強度需介於 0 到 100").into());
+        }
+        valid_image_file(&img.file)?;
         Ok(())
     }
 
@@ -405,6 +447,8 @@ pub enum FieldKind {
     /// 依序循環的選項（存檔的值）
     Choice(&'static [&'static str]),
     Bool,
+    /// themes 資料夾中的圖片檔名（空字串是沒有圖片）
+    Image,
 }
 
 /// 主題編輯器可編輯的欄位：分組、名稱、在主題 TOML 中的路徑
@@ -450,10 +494,17 @@ pub const FIELDS: &[Field] = &[
     Field { group: tr_key!("外觀"), label: tr_key!("分頁強調線"), path: &["chrome", "tab_accent"], kind: FieldKind::Bool },
     Field { group: tr_key!("外觀"), label: tr_key!("選取底色避開圖示"), path: &["chrome", "selection_after_icon"], kind: FieldKind::Bool },
     Field { group: tr_key!("外觀"), label: tr_key!("標題列 Mica 效果"), path: &["effects", "backdrop"], kind: FieldKind::Choice(&["mica", "none"]) },
+    Field { group: tr_key!("圖片"), label: tr_key!("背景圖片"), path: &["image", "window", "file"], kind: FieldKind::Image },
+    num(tr_key!("圖片"), tr_key!("背景圖片的強度"), &["image", "window", "strength"], 0.0, 100.0, 5.0),
 ];
 
 /// 欄位的說明（主題編輯面板的提示：這個顏色或尺寸用在畫面的哪裡）
 pub fn field_hint(f: &Field) -> Option<&'static str> {
+    match f.path {
+        ["image", "window", "file"] => return Some(tr!("畫在整個視窗底下；資料夾裡有 .background 圖片時，那個窗格改用它")),
+        ["image", "window", "strength"] => return Some(tr!("圖片透出來的程度：越高越明顯，文字也越不容易看清楚")),
+        _ => {}
+    }
     Some(match *f.path.last()? {
         "background" => tr!("檔案清單與預覽窗格的底色"),
         "surface" => tr!("工具列、命令列、分頁列、樹狀列、狀態列與側邊面板的底色"),
@@ -538,6 +589,10 @@ impl Theme {
             }
             FieldKind::Choice(_) => toml::Value::String(value.to_string()),
             FieldKind::Bool => toml::Value::Boolean(value == "true"),
+            FieldKind::Image => {
+                valid_image_file(value)?;
+                toml::Value::String(value.to_string())
+            }
         };
         let mut t = self.table();
         let mut cur = &mut t;
@@ -685,6 +740,63 @@ pub fn valid_theme_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 主題圖片可用的副檔名（Windows 內建能解碼的；資料夾背景 `.background.*` 也用這些）
+pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "bmp", "gif"];
+
+/// 主題圖片的檔名：只能是 themes 資料夾中的檔名（不含路徑），副檔名是 `IMAGE_EXTS` 之一；空字串是沒有圖片
+pub fn valid_image_file(file: &str) -> Result<(), String> {
+    if file.is_empty() {
+        return Ok(());
+    }
+    let ext = file.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
+    if file.contains(['\\', '/', ':']) || file.starts_with('.') || !IMAGE_EXTS.contains(&ext.as_str()) {
+        return Err(tr!("圖片需為 themes 資料夾中的 jpg、png、webp、bmp 或 gif 檔：{file}", file));
+    }
+    Ok(())
+}
+
+/// 匯出：主題檔（`diff_toml` 的結果）的每個 `[image.*]` 加上圖片的內容（base64 的 `data`），
+/// 分享時不必另外附上圖片；`read` 讀 themes 資料夾中的檔案（讀不到就不加）
+pub fn embed_images(text: &str, read: impl Fn(&str) -> Option<Vec<u8>>) -> String {
+    use base64::Engine;
+    let Ok(mut t) = toml::from_str::<toml::Table>(text) else { return text.to_string() };
+    let Some(toml::Value::Table(images)) = t.get_mut("image") else { return text.to_string() };
+    for slot in images.iter_mut().filter_map(|(_, v)| v.as_table_mut()) {
+        let file = slot.get("file").and_then(|f| f.as_str()).unwrap_or_default().to_string();
+        if let Some(bytes) = (!file.is_empty()).then(|| read(&file)).flatten() {
+            slot.insert("data".into(), toml::Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)));
+        }
+    }
+    toml::to_string_pretty(&t).unwrap_or_else(|_| text.to_string())
+}
+
+/// 要寫進 themes 資料夾的圖片：（檔名, 內容）
+pub type ImageFile = (String, Vec<u8>);
+
+/// 匯入：取出 `[image.*]` 的圖片內容。回傳（不含圖片內容的主題檔, [(檔名, 內容)]）；
+/// 檔名改成 `<主題名>-<物件>.<副檔名>`（不與其他主題的圖片衝突）
+pub fn extract_images(text: &str, theme: &str) -> Result<(String, Vec<ImageFile>), String> {
+    use base64::Engine;
+    let mut t: toml::Table = toml::from_str(text).map_err(|e| tr!("主題檔格式錯誤：{e}", e))?;
+    let mut files = Vec::new();
+    if let Some(toml::Value::Table(images)) = t.get_mut("image") {
+        for (name, slot) in images.iter_mut() {
+            let Some(slot) = slot.as_table_mut() else { continue };
+            let Some(toml::Value::String(data)) = slot.remove("data") else { continue };
+            let file = slot.get("file").and_then(|f| f.as_str()).unwrap_or_default();
+            valid_image_file(file)?;
+            let ext = file.rsplit_once('.').map_or("png", |x| x.1).to_ascii_lowercase();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data.trim())
+                .map_err(|e| tr!("主題檔中的圖片無法讀取：{e}", e = e.to_string()))?;
+            let file = format!("{theme}-{name}.{ext}");
+            slot.insert("file".into(), toml::Value::String(file.clone()));
+            files.push((file, bytes));
+        }
+    }
+    Ok((toml::to_string_pretty(&t).map_err(|e| e.to_string())?, files))
+}
+
 /// 遞迴合併：`over` 的值覆蓋 `base`，表格逐鍵合併。
 fn merge(base: &mut toml::Table, over: toml::Table) {
     for (k, v) in over {
@@ -700,6 +812,49 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
 #[cfg(test)]
 mod editor_tests {
     use super::*;
+
+    #[test]
+    fn image_fields() {
+        let t = Theme::dark();
+        assert!(!t.image.window.is_set());
+        let file = field("背景圖片");
+        let t2 = t.with_field(file, "山.jpg").unwrap();
+        assert_eq!(t2.image.window.file, "山.jpg");
+        for bad in [r"...jpg", "C:/a.jpg", "a.txt", ".background.jpg"] {
+            assert!(t.with_field(file, bad).is_err(), "{bad}");
+        }
+        let strength = field("背景圖片的強度");
+        assert!(t.with_field(strength, "101").is_err());
+        let t3 = t2.with_field(strength, "60").unwrap();
+        assert!((t3.image.window.veil() - 0.4).abs() < 1e-6);
+        // 存檔只寫改過的，讀回來相同
+        let text = t3.diff_toml(&t3.base());
+        assert!(text.contains("[image.window]"), "{text}");
+        assert_eq!(Theme::from_toml(&text).unwrap().image, t3.image);
+        assert!(t3.reset_field(file).unwrap().image.window.file.is_empty());
+        // 換風格保留圖片
+        assert_eq!(t3.rebased(Style::Fluent, Mode::Light).image, t3.image);
+    }
+
+    #[test]
+    fn images_travel_with_export() {
+        let mut t = Theme::dark().with_field(field("背景圖片"), "山.jpg").unwrap();
+        t.name = "我的".into();
+        let text = embed_images(&t.diff_toml(&t.base()), |f| (f == "山.jpg").then(|| vec![1, 2, 3, 255]));
+        assert!(text.contains("data = "), "{text}");
+        let (clean, files) = extract_images(&text, "匯入的").unwrap();
+        assert_eq!(files, [("匯入的-window.jpg".to_string(), vec![1, 2, 3, 255])]);
+        assert!(!clean.contains("data"));
+        assert_eq!(Theme::from_toml(&clean).unwrap().image.window.file, "匯入的-window.jpg");
+        // 讀不到圖片就照原樣，沒有圖片的主題不變
+        assert!(!embed_images(&text.replace("data", "x"), |_| None).contains("data ="));
+        let plain = Theme::dark().diff_toml(&Theme::dark());
+        assert_eq!(extract_images(&plain, "x").unwrap().1, []);
+        // 壞掉的圖片內容
+        assert!(extract_images("[image.window]
+file = \"a.png\"
+data = \"@@@\"", "x").is_err());
+    }
 
     fn field(label: &str) -> &'static Field {
         FIELDS.iter().find(|f| f.label == label).unwrap()
@@ -823,7 +978,7 @@ mod tests {
         let tab = FIELDS.iter().find(|f| f.label == "分頁強調線").unwrap();
         assert!(!t.cycle_field(tab).unwrap().chrome.tab_accent);
         // 每個欄位都讀得到值
-        for f in FIELDS {
+        for f in FIELDS.iter().filter(|f| f.kind != FieldKind::Image) {
             assert!(!t.field_value(f).is_empty(), "{}", f.label);
         }
     }

@@ -5,6 +5,7 @@
 //! - 顏色：點一下展開色票，點色票套用；「更多顏色…」開系統的選色對話框；點色碼可以直接輸入。
 //! - 數字：拖曳滑桿、按 −／＋，或在上面捲動滑鼠滾輪。
 //! - 選項：點一下展開選單；開關：點一下切換；字型：從系統安裝的字型中挑選。
+//! - 圖片：點一下選擇圖片（複製到 themes 資料夾，themeedit.rs），「↺」移除；強度是一般的數字滑桿。
 //! - 檔案顏色：依類別（圖片、影片…）新增，也能自訂萬用字元樣式。
 //! - 改過的欄位右側有「↺」，點一下還原成基礎風格的值。
 //! - 「儲存」：使用者主題直接覆蓋；內建主題詢問名稱存成新主題。「取消」還原開啟面板前的主題。
@@ -441,6 +442,7 @@ impl App {
                     }
                     FieldKind::Number { .. } => self.begin_theme_field_edit(k, i),
                     FieldKind::Color => self.toggle_expand(Target::Field(i)),
+                    FieldKind::Image => self.modal = Some(Modal::PickThemeImage { field: i }),
                     _ => self.open_theme_menu(Target::Field(i)),
                 },
                 Some(Row::Rule(r)) => self.toggle_expand(Target::Rule(r)),
@@ -780,6 +782,8 @@ impl App {
                             let kx = if on { track.r - 3.0 - d } else { track.l + 3.0 };
                             g.fill_round(Rect::new(kx, track.t + 3.0, kx + d, track.b - 3.0), d / 2.0, if on { c.background } else { c.text_secondary });
                         }
+                        FieldKind::Image if v.is_empty() => g.text(tr!("選擇圖片…"), Font::Text, rr.value, c.text_secondary),
+                        FieldKind::Image => g.text(&v, Font::Text, rr.value, c.text),
                         _ => {
                             let shown = if is_font(i) {
                                 ed.fonts.as_ref().and_then(|fs| fs.iter().find(|(n, _)| *n == v)).map_or(v.clone(), |(_, l)| l.clone())

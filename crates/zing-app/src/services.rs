@@ -97,7 +97,11 @@ pub enum Msg {
     /// 監看中的主題檔目前的修改時間
     ThemeFileTime { name: String, mtime: Option<std::time::SystemTime> },
     /// 匯入：(名稱, 內容, 是否已有同名主題)
-    ThemeImport(Result<(String, String, bool), String>),
+    ThemeImport(Result<crate::themeedit::ImportedTheme, String>),
+    /// 主題圖片已複製到 themes 資料夾：（主題編輯器的欄位, 檔名）
+    ThemeImageCopied { field: usize, result: Result<String, String> },
+    /// 背景圖片解碼完成（backdrop.rs）
+    BackdropLoaded { key: String, pixels: Option<crate::icons::IconPixels> },
     /// themes 資料夾中的使用者主題名稱（設定頁）
     UserThemes(Vec<String>),
     /// 設定頁：緩慢的右鍵選單擴充功能

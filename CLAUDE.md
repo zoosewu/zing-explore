@@ -100,6 +100,12 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   ReadDirectoryChangesW 監看子樹的前兩層（`services::watch` 的 `covers`，`App::sync_cover_watch` 跟著檢視模式切換），
   子資料夾裡有變更就 `Thumbs::forget` 它的封面（`Msg::CoversChanged`，合併 250 ms）。清單與縮圖的幾何一律經 `App::grid`／`App::item_rect`，
   不要再自行以 `row_h` 換算位置。
+- 背景圖片（`backdrop.rs`）：主題的 `[image.window]`（themes 資料夾中的圖片，畫在整個視窗）與資料夾的 `.background.*`
+  （`Tab::background`，列舉結果改變時找、壓縮檔裡不找；蓋過主題的圖片，範圍是整個窗格、不跟著捲動）。跟縮圖一樣
+  繪製時登記、`end_frame` 釋放這一幀沒用到的，在工作池解碼成螢幕長邊的大小。有圖片時 `App::render` 先畫圖片，
+  主畫面各區域的底色經 `set_glass` 改成半透明（不透明度 1 − 強度），浮在上面的（選單、對話框、右側面板、作業佇列、
+  提示）維持不透明；沒有圖片時繪製流程不變。新增主畫面的區域時畫在 `set_glass(false)` 之前，新增浮在上面的畫在之後。
+  設為資料夾背景是檔案作業 `FileOp::SetBackground`（舊的送進資源回收筒、可以復原），匯出主題時圖片以 base64 包進 .zingtheme。
 - 單行輸入框（`App::edit`，一次一個）的每種行為都在 `edit.rs` 的 `EditKind`：按鍵與失去焦點（`subclass_data`）、
   內容改變（`edit_changed`）、結束（`finish_edit`）、是否屬於右側面板；那裡的 match 不用 `_`。window.rs 只建立輸入框、轉送訊息。
 - 批次重新命名（`batch.rs`、`zing_core::batchrename`）：兩個輸入框不佔用 `app.edit`；輸入框的按鍵以 `WM_APP_BATCH`
@@ -344,7 +350,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   圖示與版本資訊由 `build.rs` 以 Windows SDK 的 `rc.exe` 編譯進執行檔。
 - 資料存放位置：
   - 使用者的設定與習慣放在 `zing.exe` 所在的資料夾（可攜式，重灌系統不受影響）：`config.toml`（設定）、
-    `themes\*.toml`（主題）、`session.toml`（每個視窗的位置與分頁、我的最愛與其順序、命令面板最近使用）、
+    `themes\*.toml`（主題）與主題的圖片、`session.toml`（每個視窗的位置與分頁、我的最愛與其順序、命令面板最近使用）、
     `keys.toml`（快速鍵編輯器寫的按鍵，只含與預設＋config.toml 不同的，見 `zing_core::keyedit`）、
     `toolbar.toml`（命令列的按鈕，「自訂命令列」寫的，見 `zing_core::cmdbar`）、`script-settings.toml`（腳本的 `setting()`）。
     路徑一律經 `settings::app_dir()`。

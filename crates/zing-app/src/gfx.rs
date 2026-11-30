@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap1, ID2D1DeviceContext,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap1, ID2D1DeviceContext,
     ID2D1Factory1, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
@@ -651,32 +651,56 @@ impl Gfx {
         true
     }
 
-    /// 以 `key` 快取點陣圖，在 `r` 內等比縮放、置中繪製（命令列的圖片圖示）
-    pub fn keyed_image(&self, key: &str, p: &crate::icons::IconPixels, r: Rect, opacity: f32) {
-        let Some(rt) = &self.rt else { return };
+    /// 以 `key` 快取的點陣圖（沒有就從 `p` 建立）；裝置還沒就緒、沒有像素或建立失敗是 None
+    fn keyed_bitmap(&self, key: &str, p: Option<&crate::icons::IconPixels>) -> Option<std::cell::RefMut<'_, ID2D1Bitmap1>> {
+        let rt = self.rt.as_ref()?;
         let mut cache = self.keyed_bitmaps.borrow_mut();
         if !cache.contains_key(key) {
+            let p = p.filter(|p| p.w > 0 && p.h > 0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                 dpiX: 96.0,
                 dpiY: 96.0,
                 ..Default::default()
             };
-            let Ok(b) = (unsafe {
-                rt.CreateBitmap(D2D_SIZE_U { width: p.w, height: p.h }, Some(p.bgra.as_ptr() as *const _), p.w * 4, &props)
-            }) else {
-                return;
-            };
+            let b = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: p.w, height: p.h }, Some(p.bgra.as_ptr() as *const _), p.w * 4, &props) }.ok()?;
             cache.insert(key.to_string(), b);
         }
-        let (bw, bh) = (p.w as f32, p.h as f32);
-        if bw <= 0.0 || bh <= 0.0 {
+        Some(std::cell::RefMut::map(cache, |c| c.get_mut(key).unwrap()))
+    }
+
+    /// 以 `key` 快取點陣圖，在 `r` 內等比縮放、置中繪製（命令列的圖片圖示）
+    pub fn keyed_image(&self, key: &str, p: &crate::icons::IconPixels, r: Rect, opacity: f32) {
+        if p.w == 0 || p.h == 0 {
             return;
         }
+        let (Some(rt), Some(bmp)) = (&self.rt, self.keyed_bitmap(key, Some(p))) else { return };
+        let (bw, bh) = (p.w as f32, p.h as f32);
         let k = (r.w() / bw).min(r.h() / bh);
         let (w, h) = (bw * k, bh * k);
         let dest = Rect::new(r.l + (r.w() - w) / 2.0, r.t + (r.h() - h) / 2.0, r.l + (r.w() + w) / 2.0, r.t + (r.h() + h) / 2.0);
-        unsafe { rt.DrawBitmap(&cache[key], Some(&dest.d2d()), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) };
+        unsafe { rt.DrawBitmap(&*bmp, Some(&dest.d2d()), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) };
+    }
+
+    /// 以 `key` 快取點陣圖（還沒建立時從 `p` 建立；`size` 是圖片的像素大小），等比放大到蓋滿 `r`、
+    /// 超出的部分裁掉（置中；背景圖片）。回傳是否有畫（沒有點陣圖也沒有像素時是 false）
+    pub fn cover_image(&self, key: &str, p: Option<&crate::icons::IconPixels>, size: (u32, u32), r: Rect, opacity: f32) -> bool {
+        if r.w() <= 0.0 || r.h() <= 0.0 || size.0 == 0 || size.1 == 0 {
+            return false;
+        }
+        let (Some(rt), Some(bmp)) = (&self.rt, self.keyed_bitmap(key, p)) else { return false };
+        let src = cover_source(size.0 as f32, size.1 as f32, r.w(), r.h());
+        // 背景圖片解碼成接近螢幕的大小，縮放比例接近 1，線性內插就夠了（每一幀都畫）
+        unsafe { rt.DrawBitmap(&*bmp, Some(&r.d2d()), opacity, D2D1_INTERPOLATION_MODE_LINEAR, Some(&src.d2d()), None) };
+        true
+    }
+
+    /// 釋放以 `key` 快取的點陣圖（背景圖片不再使用時）
+    pub fn drop_keyed(&self, keys: &[String]) {
+        let mut cache = self.keyed_bitmaps.borrow_mut();
+        for k in keys {
+            cache.remove(k);
+        }
     }
 
     /// 縮圖快取丟掉的項目：一併釋放點陣圖
@@ -847,3 +871,25 @@ fn font_exists(dw: &IDWriteFactory, family: &str) -> bool {
     }
 }
 
+
+/// 蓋滿（cover）：圖片（`bw`×`bh` 像素）中要畫進 `w`×`h` 範圍的部分（置中裁切，像素座標）
+pub fn cover_source(bw: f32, bh: f32, w: f32, h: f32) -> Rect {
+    let k = (bw / w).min(bh / h);
+    let (sw, sh) = (w * k, h * k);
+    Rect::new((bw - sw) / 2.0, (bh - sh) / 2.0, (bw + sw) / 2.0, (bh + sh) / 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cover_crops_the_middle() {
+        let r = cover_source(400.0, 200.0, 100.0, 100.0);
+        assert_eq!((r.l, r.t, r.r, r.b), (100.0, 0.0, 300.0, 200.0), "寬的圖片裁掉左右");
+        let r = cover_source(400.0, 200.0, 400.0, 100.0);
+        assert_eq!((r.l, r.t, r.r, r.b), (0.0, 50.0, 400.0, 150.0), "扁的範圍裁掉上下");
+        let r = cover_source(100.0, 50.0, 1000.0, 500.0);
+        assert_eq!((r.l, r.t, r.r, r.b), (0.0, 0.0, 100.0, 50.0), "比例相同就整張");
+    }
+}

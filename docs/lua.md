@@ -885,6 +885,24 @@ thumb.set{ image = "D:\\封面.jpg" }
 thumb.clear()
 ```
 
+### `folder.setbackground(opts?)`
+
+把圖片設為目前資料夾的背景（複製成隱藏的 .background.<副檔名>，舊的送進資源回收筒；可以復原）
+
+- `opts?`：{image?: string} 預設為目前的項目（jpg、png、webp、bmp、gif）
+
+```lua
+folder.setbackground{ image = "D:\\山.jpg" }
+```
+
+### `folder.clearbackground()`
+
+移除目前資料夾的背景（送進資源回收筒）
+
+```lua
+folder.clearbackground()
+```
+
 ### `cmdbar.edit()`
 
 開啟自訂命令列的面板（結果存在程式旁的 toolbar.toml）

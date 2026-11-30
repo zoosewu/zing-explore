@@ -165,6 +165,8 @@ pub const MORE_MENU: &[Entry] = &[
             Sep,
             Cmd("thumb.set"),
             Cmd("thumb.clear"),
+            Cmd("folder.setbackground"),
+            Cmd("folder.clearbackground"),
             Sep,
             Cmd(TERMINAL),
         ],

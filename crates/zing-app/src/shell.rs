@@ -150,6 +150,9 @@ pub enum FileOp {
     /// 資料夾同步（compare.rs）：先把 `removes` 送進資源回收筒（被覆蓋的舊檔、鏡像時多出的項目），
     /// 再把每個（來源, 目的資料夾）複製過去；覆蓋不詢問
     Sync { copies: Vec<(String, String)>, removes: Vec<String> },
+    /// 設為資料夾背景（backdrop.rs）：先把舊的背景（`removes`）送進資源回收筒，再把圖片複製成 `dir` 裡的
+    /// `.background.<副檔名>` 並設為隱藏
+    SetBackground { image: String, dir: String, removes: Vec<String> },
 }
 
 impl FileOp {
@@ -161,7 +164,7 @@ impl FileOp {
             FileOp::Rename { path, .. } => vec![path.clone()],
             FileOp::Delete { paths, .. } => paths.clone(),
             FileOp::Transfer { sources, mov: true, .. } => sources.clone(),
-            FileOp::Sync { removes, .. } => removes.clone(),
+            FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes.clone(),
             FileOp::Transfer { .. }
             | FileOp::Restore { .. }
             | FileOp::NewFolder { .. }
@@ -171,7 +174,16 @@ impl FileOp {
     }
 
     pub fn is_long(&self) -> bool {
-        matches!(self, FileOp::Transfer { .. } | FileOp::Delete { .. } | FileOp::BatchRename { .. } | FileOp::Restore { .. } | FileOp::Sync { .. })
+        // 設為資料夾背景很快，但要經作業佇列的進度回呼記下結果才能復原
+        matches!(
+            self,
+            FileOp::Transfer { .. }
+                | FileOp::Delete { .. }
+                | FileOp::BatchRename { .. }
+                | FileOp::Restore { .. }
+                | FileOp::Sync { .. }
+                | FileOp::SetBackground { .. }
+        )
     }
 }
 
@@ -513,6 +525,7 @@ fn affected(op: &FileOp) -> (Vec<String>, Option<Select>) {
             dirs.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
             (dirs, None)
         }
+        FileOp::SetBackground { dir, .. } => (vec![dir.clone()], None),
     }
 }
 
@@ -569,6 +582,8 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -
         }
         let none_sink = None::<&IFileOperationProgressSink>;
         let mut created = None;
+        // 設為資料夾背景：複製好之後設為隱藏
+        let mut hide = None;
         match op {
             FileOp::Transfer { sources, dest: dest_path, mov } => {
                 let same_dir = |s: &String| path::parent(s).is_some_and(|p| p.eq_ignore_ascii_case(&dest_path));
@@ -642,11 +657,23 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -
                     fo.CopyItem(&shell_item(src)?, &shell_item(dest)?, PCWSTR::null(), none_sink)?;
                 }
             }
+            FileOp::SetBackground { image, dir, removes } => {
+                fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOFX_RECYCLEONDELETE | silent)?;
+                for p in &removes {
+                    fo.DeleteItem(&shell_item(p)?, none_sink)?;
+                }
+                let name = crate::backdrop::background_name(&image);
+                fo.CopyItem(&shell_item(&image)?, &shell_item(&dir)?, PCWSTR(wide_z(&name).as_ptr()), none_sink)?;
+                hide = Some(path::join(&dir, &name));
+            }
             FileOp::BatchRename { .. } => unreachable!("在函式開頭處理"),
         }
         fo.PerformOperations()?;
         if fo.GetAnyOperationsAborted()?.as_bool() {
             return Err(windows::core::Error::from_hresult(windows::core::HRESULT(ERROR_CANCELLED_HR)));
+        }
+        if let Some(p) = hide {
+            crate::backdrop::hide(&p);
         }
         Ok(created)
     }

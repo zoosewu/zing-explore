@@ -613,6 +613,7 @@ impl App {
         self.schedule_tree_probes();
         self.update_preview_target();
         self.render();
+        self.load_backdrops();
         self.sync_preview_host();
         if mode == FrameMode::Now {
             // 已畫好整個視窗：等待中的 WM_PAINT 不必再處理（啟動時 WM_SIZE 的這一幀就是第一幀）
@@ -640,6 +641,14 @@ impl App {
             return;
         }
         crate::perf::mark("begin_draw");
+        // 背景圖片（backdrop.rs）：主題的圖片畫在整個視窗，各區域的底色改成半透明（`set_glass`）；沒有圖片時流程不變
+        let glass = self.theme_backdrop_path().is_some_and(|p| {
+            let (w, h) = self.gfx.size();
+            self.draw_backdrop(&p, 0, Rect::new(0.0, 0.0, w, h))
+        });
+        if glass {
+            self.set_glass(true, &c);
+        }
         self.paint_toolbar(&lay);
         self.paint_cmdbar(&lay);
         self.paint_banner(&lay);
@@ -647,7 +656,16 @@ impl App {
             self.paint_tree(tr);
         }
         for p in 0..lay.panes.len() {
+            // 資料夾背景蓋過主題的圖片，範圍是整個窗格、不跟著捲動
+            let folder_img =
+                self.panes[p].tab().background.as_ref().is_some_and(|(path, stamp)| self.draw_backdrop(path, *stamp, lay.panes[p].area));
+            if folder_img {
+                self.set_glass(true, &c);
+            }
             self.paint_pane(p, &lay.panes[p]);
+            if folder_img && !glass {
+                self.set_glass(false, &c);
+            }
             if p > 0 {
                 let x = lay.panes[p].area.l - 1.0;
                 self.gfx.vline(x, lay.panes[p].area.t, lay.panes[p].area.b, c.border);
@@ -658,7 +676,10 @@ impl App {
             self.gfx.vline(x, tr.t, tr.b, c.border);
         }
         if let Some(sp) = lay.side_panel.filter(|_| !lay.side_dialog) {
+            // 面板維持不透明（設定值要看得清楚）
+            self.set_glass(false, &c);
             self.paint_side(sp);
+            self.set_glass(glass, &c);
         }
         if let Some(pr) = lay.preview {
             self.paint_preview(pr);
@@ -670,12 +691,14 @@ impl App {
             self.gfx.drop_thumbs(&evicted);
         }
         self.thumbs.end_frame();
-        self.paint_rename_frame();
         if let Some(r) = lay.terminal {
             self.paint_terminal(r);
         }
-        self.paint_jobs(&lay);
         self.paint_status(&lay);
+        // 以下是浮在上面的：輸入框的外框、作業佇列、命令面板、對話框、選單、提示，一律不透明
+        self.set_glass(false, &c);
+        self.paint_rename_frame();
+        self.paint_jobs(&lay);
         self.paint_palette();
         self.paint_batch();
         self.paint_ask();
@@ -688,6 +711,10 @@ impl App {
         self.paint_menu();
         self.paint_tip();
         self.gfx.end();
+        let gone = self.backdrops.end_frame();
+        if !gone.is_empty() {
+            self.gfx.drop_keyed(&gone);
+        }
         self.layout = lay;
         self.update_title();
         self.report_shell_location();
@@ -883,10 +910,16 @@ impl App {
         }
         g.text(glyph::ADD, Font::GlyphSmall, pl.tab_new, c.text_secondary);
 
+        // 底下有背景圖片：欄位標題與清單的底色（沒有圖片時是清除畫面的底色，不必再畫）
+        if self.glass {
+            g.fill(Rect::new(pl.area.l, pl.strip.b, pl.area.r, pl.area.b), c.background);
+        }
         // 欄位標題（縮圖檢視沒有）
         let has_header = pl.header.h() > 0.0;
         if has_header {
-        g.fill(pl.header, c.background);
+        if !self.glass {
+            g.fill(pl.header, c.background);
+        }
         for col in 0..4 {
             let (l, r) = pl.cols[col];
             if r - l < 8.0 {

@@ -848,6 +848,7 @@ dependencies = [
 name = "zing-core"
 version = "0.7.0"
 dependencies = [
+ "base64",
  "criterion",
  "regex",
  "serde",

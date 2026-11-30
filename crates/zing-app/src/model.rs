@@ -67,6 +67,8 @@ pub struct Tab {
     refresh_due: bool,
     /// 這個路徑列舉成功過：之後找不到就是被刪除或改名了，移到仍存在的上層（剛輸入的路徑找不到則只顯示錯誤）
     shown: bool,
+    /// 資料夾背景（`.background.*`）：（完整路徑, 修改時間）；列舉結果改變時更新（壓縮檔裡不找）
+    pub background: Option<(String, u64)>,
 }
 
 /// 列舉完成後要選取的項目
@@ -139,6 +141,7 @@ impl Tab {
             pending_select: None,
             refresh_due: false,
             shown: false,
+            background: None,
         }
     }
 
@@ -149,6 +152,7 @@ impl Tab {
     /// 換資料夾前清空內容
     pub fn reset_contents(&mut self) {
         self.listing = Arc::new(Listing::default());
+        self.background = None;
         self.sorted.clear();
         self.view.clear();
         self.selected.clear();
@@ -338,6 +342,20 @@ impl Tab {
 
     /// 套用新的列舉結果。重新整理時依名稱還原選取與焦點。
     fn apply_listing(&mut self, listing: Arc<Listing>, sorted: Vec<u32>, show_hidden: bool) {
+        // 初次載入的分段結果是前綴穩定的：只找新增的部分，找到了就不再找
+        if self.refreshing {
+            self.background = None;
+        }
+        let from = match (&self.background, self.refreshing) {
+            (Some(_), _) => listing.len(),
+            (None, true) => 0,
+            (None, false) => self.listing.len(),
+        };
+        if !zing_core::archive::is_inside(&self.path)
+            && let Some(i) = listing.find_background(from)
+        {
+            self.background = Some((path::join(&self.path, &listing.name_string(i)), listing.entries[i].modified));
+        }
         if self.refreshing {
             let names: HashSet<Vec<u16>> =
                 self.selected_indices_all().into_iter().map(|i| self.listing.name(i).to_vec()).collect();
@@ -1300,6 +1318,30 @@ mod load_tests {
         assert_eq!(t.view.len(), 2);
         assert!(matches!(t.accept_listing(load.generation, l, s, true, true), Listed::Done { .. }));
         assert_eq!(t.view.len(), 1);
+    }
+
+    #[test]
+    fn folder_background_follows_listing() {
+        let mut t = tab();
+        let load = t.begin_load();
+        let (l, s) = listing(&["a"]);
+        t.accept_listing(load.generation, l, s, false, true);
+        assert_eq!(t.background, None);
+        let (l, s) = listing(&["a", ".background.jpg"]);
+        t.accept_listing(load.generation, l, s, true, true);
+        assert_eq!(t.background.as_ref().map(|b| b.0.as_str()), Some(r"C:\x\.background.jpg"), "分段的後半才出現");
+        assert!(t.begin_refresh());
+        t.begin_load();
+        done(&mut t, &["a"]);
+        assert_eq!(t.background, None, "刪掉之後重新整理");
+        assert!(t.begin_refresh());
+        t.begin_load();
+        done(&mut t, &[".Background.PNG"]);
+        assert_eq!(t.background.as_ref().map(|b| b.0.as_str()), Some(r"C:\x\.Background.PNG"));
+        let mut z = Tab::new(2, r"C:\x\a.zip".into(), FolderView::default());
+        z.begin_load();
+        done(&mut z, &[".background.jpg"]);
+        assert_eq!(z.background, None, "壓縮檔裡不找");
     }
 
     #[test]

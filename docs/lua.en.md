@@ -885,6 +885,24 @@ Remove the custom thumbnail
 thumb.clear()
 ```
 
+### `folder.setbackground(opts?)`
+
+Set an image as the current folder's background (copied as a hidden .background.<extension>; the old one goes to the Recycle Bin; can be undone)
+
+- `opts?`: {image?: string} defaults to the current item (jpg, png, webp, bmp, gif)
+
+```lua
+folder.setbackground{ image = "D:\\mountain.jpg" }
+```
+
+### `folder.clearbackground()`
+
+Remove the current folder's background (moves it to the Recycle Bin)
+
+```lua
+folder.clearbackground()
+```
+
 ### `cmdbar.edit()`
 
 Open the command bar customization panel (saved in toolbar.toml next to the program)

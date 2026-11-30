@@ -145,6 +145,13 @@ builtins! {
         tr_key!("thumb.set{ image = \"D:\\\\封面.jpg\" }"),
     );
     ThumbClear, FILE, Some("photo") => spec("thumb.clear", &["opts? {path?: string}"], tr_key!("移除手動指定的縮圖"), "thumb.clear()");
+    FolderSetbackground, FILE, Some("photo") => spec(
+        "folder.setbackground",
+        &[tr_key!("opts? {image?: string} 預設為目前的項目（jpg、png、webp、bmp、gif）")],
+        tr_key!("把圖片設為目前資料夾的背景（複製成隱藏的 .background.<副檔名>，舊的送進資源回收筒；可以復原）"),
+        tr_key!("folder.setbackground{ image = \"D:\\\\山.jpg\" }"),
+    );
+    FolderClearbackground, FILE, Some("photo") => spec("folder.clearbackground", &[], tr_key!("移除目前資料夾的背景（送進資源回收筒）"), "folder.clearbackground()");
     CmdbarEdit, OTHER, Some("settings") => spec("cmdbar.edit", &[], tr_key!("開啟自訂命令列的面板（結果存在程式旁的 toolbar.toml）"), "cmdbar.edit()");
     CmdbarHide, OTHER, None => spec("cmdbar.hide", &[], tr_key!("隱藏命令列（寫回 config.toml 的 command_bar.visible）"), "cmdbar.hide()");
     FileNewfile, FILE, Some("document") => spec("file.newfile", &[], tr_key!("在目前的資料夾新增文字文件並進入重新命名"), "file.newfile()");
@@ -300,6 +307,8 @@ pub const PRESETS: &[Preset] = &[
     titled_short("view.mode large", tr_key!("檢視：大縮圖"), tr_key!("大縮圖")),
     titled_short("thumb.set", tr_key!("設定縮圖…（目前的項目）"), tr_key!("設定縮圖…")),
     titled_short("thumb.clear", tr_key!("移除自訂縮圖（目前的項目）"), tr_key!("移除自訂縮圖")),
+    titled_short("folder.setbackground", tr_key!("設為資料夾背景（目前的圖片）"), tr_key!("設為資料夾背景")),
+    titled("folder.clearbackground", tr_key!("移除資料夾背景")),
     titled("index.install", tr_key!("啟用 NTFS 索引服務（立即顯示資料夾大小，需要系統管理員權限）")),
     titled("index.uninstall", tr_key!("移除 NTFS 索引服務")),
     titled("index.status", tr_key!("NTFS 索引服務狀態")),

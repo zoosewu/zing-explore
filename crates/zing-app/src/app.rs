@@ -73,6 +73,8 @@ pub const MENU_FAV_DOWN: u32 = shell::EXTRA_ID_BASE + 5;
 pub const MENU_THUMB_SET: u32 = shell::EXTRA_ID_BASE + 6;
 pub const MENU_THUMB_CLEAR: u32 = shell::EXTRA_ID_BASE + 7;
 pub const MENU_BATCH_RENAME: u32 = shell::EXTRA_ID_BASE + 8;
+pub const MENU_SET_BACKGROUND: u32 = shell::EXTRA_ID_BASE + 9;
+pub const MENU_CLEAR_BACKGROUND: u32 = shell::EXTRA_ID_BASE + 10;
 
 /// 超過這個數量的排序交給背景執行緒，避免卡住 UI
 const INLINE_SORT_LIMIT: usize = 20_000;
@@ -132,7 +134,9 @@ pub enum Modal {
     ImportTheme,
     ExportTheme { name: String, text: String },
     /// 匯入的主題與現有的同名：詢問是否覆蓋
-    ConfirmThemeOverwrite { name: String, text: String },
+    ConfirmThemeOverwrite(crate::themeedit::ImportedTheme),
+    /// 主題編輯器：選擇主題的圖片（FIELDS 的索引）
+    PickThemeImage { field: usize },
     /// Lua 的 pick_folder()
     PickFolder { title: String, default: String, reply: std::sync::mpsc::SyncSender<Option<String>> },
     /// 設定縮圖：選擇圖片
@@ -221,6 +225,10 @@ pub struct App {
     pub pending_exit: bool,
     pub icons: Icons,
     pub thumbs: crate::thumbs::Thumbs,
+    /// 背景圖片（主題的圖片、資料夾的 `.background.*`），見 backdrop.rs
+    pub backdrops: crate::backdrop::Backdrops,
+    /// 繪製中：目前的區域底下有背景圖片，底色以半透明繪製（`App::render`）
+    pub glass: bool,
     pub shell_host: ShellHost,
     next_tab_id: TabId,
     pub status: Option<(String, bool, Instant)>,
@@ -402,6 +410,8 @@ impl App {
             pending_exit: false,
             icons,
             thumbs,
+            backdrops: Default::default(),
+            glass: false,
             shell_host,
             next_tab_id: 1,
             status: None,
@@ -1349,6 +1359,8 @@ impl App {
             Msg::ThemeSaved { name, result } => self.on_theme_saved(name, result),
             Msg::ThemeFileTime { name, mtime } => self.on_theme_file_time(name, mtime),
             Msg::ThemeImport(result) => self.on_theme_import(result),
+            Msg::ThemeImageCopied { field, result } => self.on_theme_image_copied(field, result),
+            Msg::BackdropLoaded { key, pixels } => self.on_backdrop_loaded(key, pixels),
             Msg::UserThemes(themes) => self.on_user_themes(themes),
             Msg::SlowMenuExts(list) => self.on_slow_menu_exts(list),
             Msg::Fonts(fonts) => self.on_fonts(fonts),
@@ -1779,6 +1791,8 @@ impl App {
                     _ => self.modal = Some(Modal::PickThumb { path: target }),
                 }
             }
+            Cmd::FolderSetbackground => self.set_folder_background(inv.flag("image").map(String::from))?,
+            Cmd::FolderClearbackground => self.clear_folder_background()?,
             Cmd::ThemeExport => self.export_theme(),
             Cmd::ViewMode => {
                 let mode = inv.flag("mode").or_else(|| inv.positional().next()).unwrap_or("list").to_string();
@@ -2072,11 +2086,21 @@ impl App {
             if self.thumbs.is_custom(one) {
                 extras.push((MENU_THUMB_CLEAR, tr!("移除自訂縮圖").into()));
             }
+            if crate::backdrop::is_image(one) && !single_dir {
+                extras.push((MENU_SET_BACKGROUND, tr!("設為資料夾背景").into()));
+            }
             (extras, one.clone())
         } else if items.len() > 1 {
             (vec![(MENU_BATCH_RENAME, tr!("批次重新命名").into())], String::new())
-        } else if items.is_empty() && !folder.is_empty() && !self.is_favorite(folder) {
-            (vec![(MENU_FAV_ADD, tr!("將此資料夾加入我的最愛").into())], folder.to_string())
+        } else if items.is_empty() && !folder.is_empty() {
+            let mut extras = Vec::new();
+            if !self.is_favorite(folder) {
+                extras.push((MENU_FAV_ADD, tr!("將此資料夾加入我的最愛").into()));
+            }
+            if tab.background.is_some() {
+                extras.push((MENU_CLEAR_BACKGROUND, tr!("移除資料夾背景").into()));
+            }
+            (extras, folder.to_string())
         } else {
             (Vec::new(), String::new())
         }
@@ -2104,6 +2128,8 @@ impl App {
                 self.modal = Some(Modal::PickThumb { path: target });
                 Ok(())
             }
+            MENU_SET_BACKGROUND => self.set_folder_background(Some(target)),
+            MENU_CLEAR_BACKGROUND => self.clear_folder_background(),
             MENU_THUMB_CLEAR => {
                 self.thumbs.set_custom(target, None);
                 Ok(())

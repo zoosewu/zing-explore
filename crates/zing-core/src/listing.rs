@@ -33,6 +33,17 @@ impl Entry {
     }
 }
 
+/// 資料夾背景的檔名：`.background.` 加上主題圖片可用的副檔名（不分大小寫）
+pub fn is_background_name(name: &[u16]) -> bool {
+    const PREFIX: &str = ".background.";
+    // 先比第一個字元：大部分的檔名不是以點開頭，不必轉成字串
+    if name.first() != Some(&(b'.' as u16)) || name.len() <= PREFIX.len() || name.len() > PREFIX.len() + 4 {
+        return false;
+    }
+    let s = String::from_utf16_lossy(name).to_ascii_lowercase();
+    s.strip_prefix(PREFIX).is_some_and(|ext| crate::theme::IMAGE_EXTS.contains(&ext))
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
     pub entries: Vec<Entry>,
@@ -104,6 +115,14 @@ impl Listing {
         self.push(&w, attrs, size, modified);
     }
 
+    /// 從第 `from` 項開始找資料夾背景（`.background.<圖片副檔名>`，`is_background_name`）
+    pub fn find_background(&self, from: usize) -> Option<usize> {
+        (from..self.len()).find(|&i| {
+            let e = &self.entries[i];
+            !e.is_dir() && is_background_name(self.name(i))
+        })
+    }
+
     /// 依檔名尋找（不分大小寫），用於重新整理後還原選取
     pub fn find(&self, name: &[u16]) -> Option<usize> {
         (0..self.len()).find(|&i| crate::text::eq_ignore_case(self.name(i), name))
@@ -118,6 +137,23 @@ impl Listing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_file() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        for ok in [".background.jpg", ".Background.PNG", ".background.webp", ".background.jpeg"] {
+            assert!(is_background_name(&w(ok)), "{ok}");
+        }
+        for no in ["background.jpg", ".background.txt", ".background.", ".background", ".backgrounds.jpg", "a.background.jpg"] {
+            assert!(!is_background_name(&w(no)), "{no}");
+        }
+        let mut l = Listing::default();
+        l.push_str(".background.png", ATTR_DIRECTORY, 0, 0);
+        l.push_str("a.txt", 0, 0, 0);
+        l.push_str(".background.jpg", ATTR_HIDDEN, 1, 2);
+        assert_eq!(l.find_background(0), Some(2), "資料夾不算");
+        assert_eq!(l.find_background(3), None, "只找新增的部分");
+    }
 
     #[test]
     fn ext_rules() {

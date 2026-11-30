@@ -9,6 +9,8 @@ license.workspace = true
 regex = "1"
 serde.workspace = true
 toml.workspace = true
+# 匯出主題時把圖片包進 .zingtheme（zoo-update 已經用到同一版，不增加執行檔大小）
+base64 = "0.23"
 
 [build-dependencies]
 toml.workspace = true

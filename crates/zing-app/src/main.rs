@@ -4,6 +4,7 @@
 mod about;
 mod app;
 mod archive;
+mod backdrop;
 mod batch;
 mod cmdbar;
 mod cmdbaredit;

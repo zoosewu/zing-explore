@@ -2,7 +2,9 @@
 //!
 //! - 「另存新主題」寫成 themes\<名稱>.toml（只存與內建基礎不同的欄位）；「儲存」覆蓋目前的使用者主題。內建主題不能覆蓋。
 //! - 匯入（.zingtheme／.toml，也可以拖進視窗）：驗證後複製到 themes 資料夾並套用；同名時詢問是否覆蓋。
-//!   匯出：目前的主題（差異）存成 .zingtheme。
+//!   匯出：目前的主題（差異）存成 .zingtheme。主題的圖片（`[image.*]`）匯出時以 base64 包進主題檔
+//!   （`theme::embed_images`），匯入時取出、寫成 themes\<主題名>-<物件>.<副檔名>（`theme::extract_images`）。
+//! - 主題的圖片：「選擇圖片…」把圖片複製到 themes 資料夾（主題檔只記檔名，搬移程式資料夾也不會失效）。
 //! - 以文字編輯器開啟（theme.editfile）：用記事本開啟目前的主題檔，每秒檢查修改時間，存檔後自動重新載入。
 //!
 //! 所有檔案讀寫都在背景；對話框（選色、開啟、另存）在釋放 App 借用後以模態動作執行。
@@ -16,8 +18,21 @@ use crate::app::{App, Modal};
 use crate::services::Msg;
 use crate::settings;
 
-/// 主題檔的大小上限（匯入時）
-const MAX_THEME_BYTES: u64 = 1 << 20;
+/// 主題檔的大小上限（匯入時；含 base64 的圖片）
+const MAX_THEME_BYTES: u64 = 64 << 20;
+/// 主題圖片的大小上限
+const MAX_IMAGE_BYTES: u64 = 40 << 20;
+
+/// 讀好、驗證過的匯入主題
+pub struct ImportedTheme {
+    pub name: String,
+    /// 不含圖片內容的主題檔
+    pub text: String,
+    /// 已有同名的主題（詢問是否覆蓋）
+    pub exists: bool,
+    /// 要寫進 themes 資料夾的圖片：（檔名, 內容）
+    pub images: Vec<zing_core::theme::ImageFile>,
+}
 
 fn theme_file(name: &str) -> PathBuf {
     settings::themes_dir().join(format!("{name}.toml"))
@@ -38,7 +53,7 @@ impl App {
         let mut t = self.theme.clone();
         t.name = name.clone();
         let text = t.diff_toml(&t.base());
-        self.write_theme(name, text, false);
+        self.write_theme(name, text, Vec::new(), false);
     }
 
     /// 儲存：覆蓋目前的使用者主題（內建主題要另存）
@@ -51,11 +66,11 @@ impl App {
         t.name = self.theme_name.clone();
         let text = t.diff_toml(&t.base());
         let name = self.theme_name.clone();
-        self.write_theme(name, text, true);
+        self.write_theme(name, text, Vec::new(), true);
     }
 
-    /// 在背景寫入 themes\<name>.toml；`overwrite` 為 false 時已存在就失敗
-    pub fn write_theme(&mut self, name: String, text: String, overwrite: bool) {
+    /// 在背景寫入 themes\<name>.toml 與它的圖片；`overwrite` 為 false 時已存在就失敗
+    pub fn write_theme(&mut self, name: String, text: String, images: Vec<zing_core::theme::ImageFile>, overwrite: bool) {
         let n = self.notifier.clone();
         self.pool.spawn(move || {
             zing_core::guard::io("寫入主題檔");
@@ -64,7 +79,12 @@ impl App {
                 Err(tr!("已有名為「{name}」的主題", name))
             } else {
                 let _ = std::fs::create_dir_all(settings::themes_dir());
-                std::fs::write(&path, text).map_err(|e| tr!("無法寫入 {path}：{e}", path = path.display(), e))
+                let text = text.into_bytes();
+                images
+                    .iter()
+                    .map(|(file, bytes)| (settings::themes_dir().join(file), bytes))
+                    .chain(std::iter::once((path.clone(), &text)))
+                    .try_for_each(|(p, bytes)| std::fs::write(&p, bytes).map_err(|e| tr!("無法寫入 {path}：{e}", path = p.display(), e)))
             };
             n.send(Msg::ThemeSaved { name, result });
         });
@@ -175,7 +195,7 @@ impl App {
         let n = self.notifier.clone();
         self.pool.spawn(move || {
             zing_core::guard::io("讀取主題檔");
-            let result = (|| -> Result<(String, String, bool), String> {
+            let result = (|| -> Result<ImportedTheme, String> {
                 let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
                 if meta.len() > MAX_THEME_BYTES {
                     return Err(tr!("檔案太大，不是主題檔").into());
@@ -189,16 +209,17 @@ impl App {
                 }
                 valid_theme_name(&name)?;
                 let exists = theme_file(&name).exists();
-                Ok((name, text, exists))
+                let (text, images) = zing_core::theme::extract_images(&text, &name)?;
+                Ok(ImportedTheme { name, text, exists, images })
             })();
             n.send(Msg::ThemeImport(result));
         });
     }
 
-    pub fn on_theme_import(&mut self, result: Result<(String, String, bool), String>) {
+    pub fn on_theme_import(&mut self, result: Result<ImportedTheme, String>) {
         match result {
-            Ok((name, text, true)) => self.modal = Some(Modal::ConfirmThemeOverwrite { name, text }),
-            Ok((name, text, false)) => self.write_theme(name, text, false),
+            Ok(t) if t.exists => self.modal = Some(Modal::ConfirmThemeOverwrite(t)),
+            Ok(t) => self.write_theme(t.name, t.text, t.images, false),
             Err(e) => self.set_status(tr!("無法匯入主題：{e}", e), true),
         }
     }
@@ -215,12 +236,60 @@ impl App {
         let n = self.notifier.clone();
         self.pool.spawn(move || {
             zing_core::guard::io("匯出主題");
+            let text = zing_core::theme::embed_images(&text, |file| std::fs::read(settings::themes_dir().join(file)).ok());
             match std::fs::write(&path, text) {
                 Ok(()) => n.status(tr!("已匯出主題到 {path}", path), false),
                 Err(e) => n.status(tr!("無法匯出主題：{e}", e), true),
             }
         });
     }
+
+    /// 主題編輯器「選擇圖片…」選好的圖片：在背景複製到 themes 資料夾（同名但內容不同時檔名加上編號），完成後設定欄位
+    pub fn copy_theme_image(&mut self, field: usize, src: String) {
+        let n = self.notifier.clone();
+        self.pool.spawn(move || {
+            zing_core::guard::io("複製主題圖片");
+            let result = copy_into_themes(&src);
+            n.send(Msg::ThemeImageCopied { field, result });
+        });
+    }
+
+    pub fn on_theme_image_copied(&mut self, field: usize, result: Result<String, String>) {
+        match result {
+            Ok(file) if self.theme_editor().is_some() => self.commit_theme_field(field, &file),
+            Ok(_) => {}
+            Err(e) => self.set_status(e, true),
+        }
+    }
+}
+
+/// 把圖片複製到 themes 資料夾，回傳檔名（主題檔記的 `file`）
+fn copy_into_themes(src: &str) -> Result<String, String> {
+    let name = zing_core::path::file_name(src).to_string();
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
+    zing_core::theme::valid_image_file(&format!("x.{ext}"))?;
+    let meta = std::fs::metadata(src).map_err(|e| tr!("無法讀取：{e}", e))?;
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err(tr!("圖片太大（上限 {mb} MB）", mb = MAX_IMAGE_BYTES >> 20));
+    }
+    let bytes = std::fs::read(src).map_err(|e| tr!("無法讀取：{e}", e))?;
+    let dir = settings::themes_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    // 以點開頭的檔名（.background.jpg）不是合法的主題圖片檔名
+    let stem = stem.trim_start_matches('.');
+    let stem = if stem.is_empty() { "image" } else { stem };
+    for k in 1.. {
+        let file = if k == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({k}).{ext}") };
+        let dest = dir.join(&file);
+        match std::fs::read(&dest) {
+            Ok(old) if old == bytes => return Ok(file),
+            Ok(_) => continue,
+            Err(_) => {
+                return std::fs::write(&dest, &bytes).map(|_| file).map_err(|e| tr!("無法寫入 {path}：{e}", path = dest.display(), e));
+            }
+        }
+    }
+    unreachable!()
 }
 
 /// 選色對話框：初始值 #rrggbb，回傳選取的 #rrggbb（取消為 None）

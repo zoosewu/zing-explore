@@ -885,6 +885,24 @@ thumb.set{ image = "D:\\カバー.jpg" }
 thumb.clear()
 ```
 
+### `folder.setbackground(opts?)`
+
+画像を現在のフォルダーの背景にする（非表示の .background.<拡張子> としてコピーし、古いものはごみ箱へ。元に戻せます）
+
+- `opts?`：{image?: string} 既定は現在の項目（jpg、png、webp、bmp、gif）
+
+```lua
+folder.setbackground{ image = "D:\\山.jpg" }
+```
+
+### `folder.clearbackground()`
+
+現在のフォルダーの背景を削除（ごみ箱へ移動）
+
+```lua
+folder.clearbackground()
+```
+
 ### `cmdbar.edit()`
 
 コマンドバーのカスタマイズ パネルを開く（結果はプログラムと同じ場所の toolbar.toml に保存）

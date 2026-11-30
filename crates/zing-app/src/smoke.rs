@@ -1073,6 +1073,33 @@ fn theme_button_pos(k: usize) -> Option<(f32, f32)> {
     .flatten()
 }
 
+/// 漸層的 24 位元 BMP（背景圖片的測試圖：Windows 內建就能解碼，截圖看得出漸層）
+fn gradient_bmp(w: u32, h: u32, tint: [u8; 3]) -> Vec<u8> {
+    let row = (w * 3).div_ceil(4) * 4;
+    let size = 54 + row * h;
+    let mut b = Vec::with_capacity(size as usize);
+    b.extend_from_slice(b"BM");
+    for v in [size, 0, 54, 40] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&(w as i32).to_le_bytes());
+    b.extend_from_slice(&(h as i32).to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    for v in [0u32, row * h, 2835, 2835, 0, 0] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let t = (x * 255 / w.max(1)) as u8;
+            let s = (y * 255 / h.max(1)) as u8;
+            b.extend_from_slice(&[t / 2 + tint[0] / 2, s / 2 + tint[1] / 2, (255 - t) / 2 + tint[2] / 2]);
+        }
+        b.resize(b.len() + (row - w * 3) as usize, 0);
+    }
+    b
+}
+
 /// 直接執行命令腳本
 fn exec(cmd: &str) {
     with_app(|a| a.exec(cmd));
@@ -5467,6 +5494,135 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         |_, a| {
             expect("主題名稱", a.theme_name.as_str(), "dark")?;
             expect("列高", a.theme.metrics.row_height, 22.0)
+        },
+    ));
+
+    // ------------------------------------------------ 背景圖片（backdrop.rs）
+    let bg_dir = path::join(&d, "背景測試");
+    v.push(
+        step(
+            "背景圖片：匯入含圖片的 .zingtheme（圖片寫進 themes 資料夾）",
+            |_| {
+                let text = zing_core::theme::embed_images("name = \"smoke-image\"\n[image.window]\nfile = \"a.bmp\"\nstrength = 60.0\n", |_| {
+                    Some(gradient_bmp(320, 200, [40, 120, 200]))
+                });
+                let f = zing_core::testdir::dir().join("smoke-image.zingtheme");
+                let _ = harness_io(|| std::fs::write(&f, text));
+                with_app(|a| a.import_theme_file(f.to_string_lossy().into_owned()));
+            },
+            |_, a| {
+                expect("主題名稱", a.theme_name.as_str(), "smoke-image")?;
+                expect("圖片檔名", a.theme.image.window.file.as_str(), "smoke-image-window.bmp")?;
+                let p = a.theme_backdrop_path().ok_or("沒有圖片的路徑")?;
+                expect("圖片寫進 themes 資料夾", std::path::Path::new(&p).is_file(), true)?;
+                expect("解碼好了", a.backdrops.ready(&p, 0), true)?;
+                // 畫完一幀後主題的顏色還原成不透明
+                expect("還原", (a.glass, a.theme.color.surface.a, a.theme.color.background.a), (false, 255, 255))
+            },
+        )
+        .slow(),
+    );
+    v.push(step("截圖：主題的背景圖片", |_| {}, |c, _| screenshot(c, "35-主題背景圖片")));
+    v.push(
+        step(
+            "背景圖片：在新分頁開啟有圖片的資料夾",
+            {
+                let bg_dir = bg_dir.clone();
+                move |_| {
+                    let _ = harness_io(|| std::fs::create_dir_all(&bg_dir));
+                    let _ = harness_io(|| std::fs::write(path::join(&bg_dir, "山.bmp"), gradient_bmp(400, 300, [220, 160, 40])));
+                    with_app(|a| a.open_in_new_tab(bg_dir));
+                }
+            },
+            {
+                let bg_dir = bg_dir.clone();
+                move |_, a| {
+                    at(a, &bg_dir)?;
+                    expect("還沒有資料夾背景", a.tab().background.is_none(), true)?;
+                    expect("沒有背景時不能移除", a.cmd_disabled("folder.clearbackground").is_some(), true)
+                }
+            },
+        )
+        .slow(),
+    );
+    v.push(
+        step(
+            "背景圖片：設為資料夾背景（folder.setbackground，複製成隱藏的 .background.bmp）",
+            {
+                let bg_dir = bg_dir.clone();
+                move |_| exec(&format!("folder.setbackground --image=\"{}\"", path::join(&bg_dir, "山.bmp")))
+            },
+            {
+                let bg_dir = bg_dir.clone();
+                move |_, a| {
+                    let bg = path::join(&bg_dir, ".background.bmp");
+                    let (p, stamp) = a.tab().background.clone().ok_or("還沒偵測到 .background.bmp")?;
+                    expect("路徑", p.as_str(), bg.as_str())?;
+                    let attrs = std::fs::metadata(&bg).map(|m| std::os::windows::fs::MetadataExt::file_attributes(&m)).unwrap_or(0);
+                    expect("隱藏", attrs & 0x2 != 0, true)?;
+                    expect("清單看不到（隱藏檔）", names(a).iter().any(|n| n == ".background.bmp"), false)?;
+                    expect("解碼好了", a.backdrops.ready(&p, stamp), true)?;
+                    expect("主題的圖片與資料夾背景", a.backdrops.len(), 2)
+                }
+            },
+        )
+        .slow(),
+    );
+    v.push(step("截圖：資料夾背景", |_| {}, |c, _| screenshot(c, "36-資料夾背景")));
+    v.push(step(
+        "背景圖片：右鍵選單與命令可以移除（不實際送進資源回收筒）",
+        |_| {},
+        {
+            let bg_dir = bg_dir.clone();
+            move |_, a| {
+                let bg = path::join(&bg_dir, ".background.bmp");
+                expect("對象", a.background_to_clear(), Ok(bg))?;
+                expect("命令可以用", a.cmd_disabled("folder.clearbackground"), None)?;
+                let extras = a.entry_menu_extras(&[], &bg_dir).0;
+                expect("資料夾的右鍵選單", extras.iter().any(|(id, _)| *id == crate::app::MENU_CLEAR_BACKGROUND), true)?;
+                let img = vec![path::join(&bg_dir, "山.bmp")];
+                let extras = a.entry_menu_extras(&img, &bg_dir).0;
+                expect("圖片的右鍵選單", extras.iter().any(|(id, _)| *id == crate::app::MENU_SET_BACKGROUND), true)
+            }
+        },
+    ));
+    v.push(
+        step(
+            "背景圖片：背景檔刪掉後窗格不再用它，圖片釋放",
+            {
+                let bg_dir = bg_dir.clone();
+                move |_| {
+                    let _ = harness_io(|| std::fs::remove_file(path::join(&bg_dir, ".background.bmp")));
+                }
+            },
+            |_, a| {
+                expect("資料夾背景", a.tab().background.clone(), None)?;
+                expect("只剩主題的圖片", a.backdrops.len(), 1)
+            },
+        )
+        .slow(),
+    );
+    v.push(step(
+        "背景圖片：關閉分頁、換回深色主題後全部釋放",
+        {
+            let bg_dir = bg_dir.clone();
+            move |_| {
+                exec("tab.close");
+                for f in ["smoke-image.toml", "smoke-image-window.bmp"] {
+                    let _ = harness_io(|| std::fs::remove_file(crate::settings::themes_dir().join(f)));
+                }
+                let _ = harness_io(|| std::fs::remove_file(zing_core::testdir::dir().join("smoke-image.zingtheme")));
+                let _ = harness_io(|| std::fs::remove_dir_all(&bg_dir));
+                exec("theme.set dark");
+            }
+        },
+        {
+            let d = d.clone();
+            move |_, a| {
+                at(a, &d)?;
+                expect("主題名稱", a.theme_name.as_str(), "dark")?;
+                expect("圖片", a.backdrops.len(), 0)
+            }
         },
     ));
 
