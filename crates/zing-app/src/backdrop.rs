@@ -19,6 +19,8 @@ use crate::shell::FileOp;
 
 /// 解碼的長邊上限（像素）
 const MAX_PX: u32 = 3840;
+/// 物件的圖片解碼的長邊（物件小，不必螢幕大小）
+pub const SKIN_PX: u32 = 1024;
 
 enum Slot {
     Loading,
@@ -43,19 +45,19 @@ pub struct Backdrops {
     slots: RefCell<HashMap<String, Slot>>,
     /// 這一幀用到的鍵
     used: RefCell<HashSet<String>>,
-    /// 這一幀新登記、要解碼的：（鍵, 路徑）
-    pending: RefCell<Vec<(String, String)>>,
+    /// 這一幀新登記、要解碼的：（鍵, 路徑, 長邊的像素；0 是螢幕的長邊）
+    pending: RefCell<Vec<(String, String, u32)>>,
 }
 
-/// 圖片的鍵（也是點陣圖快取的鍵）：路徑與修改時間
-pub fn key(path: &str, stamp: u64) -> String {
-    format!("backdrop|{stamp:x}|{path}")
+/// 圖片的鍵（也是點陣圖快取的鍵）：路徑、修改時間、解碼的大小
+pub fn key(path: &str, stamp: u64, px: u32) -> String {
+    format!("backdrop|{stamp:x}|{px}|{path}")
 }
 
 impl Backdrops {
-    /// 繪製時取得圖片（並登記這一幀用到它）；還沒解碼好或解碼失敗是 None
-    pub fn get(&self, path: &str, stamp: u64) -> Option<Backdrop> {
-        let k = key(path, stamp);
+    /// 繪製時取得圖片（並登記這一幀用到它）；`px` 是解碼的長邊（0 是螢幕的長邊）。還沒解碼好或解碼失敗是 None
+    pub fn get(&self, path: &str, stamp: u64, px: u32) -> Option<Backdrop> {
+        let k = key(path, stamp, px);
         self.used.borrow_mut().insert(k.clone());
         let mut slots = self.slots.borrow_mut();
         match slots.get(&k) {
@@ -64,7 +66,7 @@ impl Backdrops {
             Some(_) => None,
             None => {
                 slots.insert(k.clone(), Slot::Loading);
-                self.pending.borrow_mut().push((k, path.to_string()));
+                self.pending.borrow_mut().push((k, path.to_string(), px));
                 None
             }
         }
@@ -80,10 +82,10 @@ impl Backdrops {
     }
 
     /// 點陣圖不見了（裝置重設）而像素已釋放：重新解碼
-    fn reload(&self, key: &str, path: &str) {
+    fn reload(&self, key: &str, path: &str, px: u32) {
         if let Some(slot) = self.slots.borrow_mut().get_mut(key) {
             *slot = Slot::Loading;
-            self.pending.borrow_mut().push((key.to_string(), path.to_string()));
+            self.pending.borrow_mut().push((key.to_string(), path.to_string(), px));
         }
     }
 
@@ -99,7 +101,7 @@ impl Backdrops {
     }
 
     /// 這一幀新登記的（鍵, 路徑）
-    pub fn take_pending(&self) -> Vec<(String, String)> {
+    pub fn take_pending(&self) -> Vec<(String, String, u32)> {
         std::mem::take(&mut *self.pending.borrow_mut())
     }
 
@@ -122,8 +124,8 @@ impl Backdrops {
 
     /// 圖片已解碼好（不登記使用；冒煙測試）
     #[cfg_attr(not(feature = "smoke"), allow(dead_code))]
-    pub fn ready(&self, path: &str, stamp: u64) -> bool {
-        matches!(self.slots.borrow().get(&key(path, stamp)), Some(Slot::Ready(_) | Slot::Drawn(..)))
+    pub fn ready(&self, path: &str, stamp: u64, px: u32) -> bool {
+        matches!(self.slots.borrow().get(&key(path, stamp, px)), Some(Slot::Ready(_) | Slot::Drawn(..)))
     }
 }
 
@@ -197,11 +199,30 @@ impl App {
 
     /// 在 `r` 畫背景圖片（蓋滿、置中裁切），回傳是否有畫：還沒解碼好、解碼失敗、裝置還沒就緒都是 false
     pub fn draw_backdrop(&self, path: &str, stamp: u64, r: crate::gfx::Rect) -> bool {
-        let Some(img) = self.backdrops.get(path, stamp) else { return false };
-        let drawn = self.gfx.cover_image(&img.key, img.px.as_deref(), (img.w, img.h), r, 1.0);
+        self.draw_image(path, stamp, 0, r, 0.0, 1.0)
+    }
+
+    /// 物件的圖片（主題的 `[image.<物件>]`）畫在 `r`（圓角 `radius`），不透明度是強度；沒有設定就不畫。
+    /// 畫在物件的底色之後、文字之前
+    pub fn paint_skin(&self, skin: zing_core::theme::Skin, r: crate::gfx::Rect, radius: f32) {
+        let img = self.theme.image.skin(skin);
+        if img.is_set() {
+            let path = crate::settings::themes_dir().join(&img.file);
+            self.draw_image(&path.to_string_lossy(), 0, SKIN_PX, r, radius, img.strength / 100.0);
+        }
+    }
+
+    /// 任意路徑的圖片畫在 `r`（命令列按鈕個別的背景圖片）；強度同主題的命令列按鈕
+    pub fn paint_image_skin(&self, path: &str, skin: zing_core::theme::Skin, r: crate::gfx::Rect, radius: f32) {
+        self.draw_image(path, 0, SKIN_PX, r, radius, self.theme.image.skin(skin).strength / 100.0);
+    }
+
+    fn draw_image(&self, path: &str, stamp: u64, px: u32, r: crate::gfx::Rect, radius: f32, opacity: f32) -> bool {
+        let Some(img) = self.backdrops.get(path, stamp, px) else { return false };
+        let drawn = self.gfx.cover_image(&img.key, img.px.as_deref(), (img.w, img.h), r, radius, opacity);
         match (drawn, &img.px) {
             (true, Some(_)) => self.backdrops.drawn(&img.key),
-            (false, None) => self.backdrops.reload(&img.key, path),
+            (false, None) => self.backdrops.reload(&img.key, path, px),
             _ => {}
         }
         drawn
@@ -234,8 +255,9 @@ impl App {
         if pending.is_empty() {
             return;
         }
-        let px = self.monitor_long_side().min(MAX_PX);
-        for (key, path) in pending {
+        let screen = self.monitor_long_side().min(MAX_PX);
+        for (key, path, px) in pending {
+            let px = if px == 0 { screen } else { px };
             let n = self.notifier.clone();
             self.pool.spawn(move || {
                 zing_core::guard::io("解碼背景圖片");
@@ -283,21 +305,21 @@ mod tests {
     #[test]
     fn keeps_only_what_the_frame_used() {
         let mut b = Backdrops::default();
-        assert!(b.get(r"C:\a.jpg", 1).is_none(), "第一次登記、還沒解碼");
-        assert_eq!(b.take_pending(), [(key(r"C:\a.jpg", 1), r"C:\a.jpg".to_string())]);
+        assert!(b.get(r"C:\a.jpg", 1, 0).is_none(), "第一次登記、還沒解碼");
+        assert_eq!(b.take_pending(), [(key(r"C:\a.jpg", 1, 0), r"C:\a.jpg".to_string(), 0)]);
         assert!(b.end_frame().is_empty());
-        assert!(b.loaded(key(r"C:\a.jpg", 1), Some(IconPixels { w: 1, h: 1, bgra: vec![0; 4] })));
-        assert!(b.get(r"C:\a.jpg", 1).and_then(|i| i.px).is_some());
+        assert!(b.loaded(key(r"C:\a.jpg", 1, 0), Some(IconPixels { w: 1, h: 1, bgra: vec![0; 4] })));
+        assert!(b.get(r"C:\a.jpg", 1, 0).and_then(|i| i.px).is_some());
         assert!(b.take_pending().is_empty(), "已有的不再解碼");
-        b.drawn(&key(r"C:\a.jpg", 1));
-        let img = b.get(r"C:\a.jpg", 1).unwrap();
+        b.drawn(&key(r"C:\a.jpg", 1, 0));
+        let img = b.get(r"C:\a.jpg", 1, 0).unwrap();
         assert!(img.px.is_none() && (img.w, img.h) == (1, 1), "點陣圖建好後釋放像素");
-        b.reload(&key(r"C:\a.jpg", 1), r"C:\a.jpg");
+        b.reload(&key(r"C:\a.jpg", 1, 0), r"C:\a.jpg", 0);
         assert_eq!(b.take_pending().len(), 1, "裝置重設後重新解碼");
         b.end_frame();
         // 下一幀沒用到就釋放；之後才送回的結果丟掉
-        assert_eq!(b.end_frame(), [key(r"C:\a.jpg", 1)]);
+        assert_eq!(b.end_frame(), [key(r"C:\a.jpg", 1, 0)]);
         assert_eq!(b.len(), 0);
-        assert!(!b.loaded(key(r"C:\a.jpg", 1), None));
+        assert!(!b.loaded(key(r"C:\a.jpg", 1, 0), None));
     }
 }

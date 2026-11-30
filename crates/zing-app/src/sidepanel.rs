@@ -21,7 +21,8 @@ use crate::window;
 
 pub enum SidePanel {
     Settings(SettingsPage),
-    Theme(ThemeEditor),
+    /// 主題編輯器含兩份主題，放在堆積上（列舉的大小不被它撐大）
+    Theme(Box<ThemeEditor>),
     BarEdit(CmdBarEditor),
     Keys(KeysPanel),
     Compare(ComparePanel),
@@ -592,6 +593,7 @@ impl App {
             (false, false) => c.background,
         };
         g.fill_round(b, radius, fill);
+        self.paint_skin(zing_core::theme::Skin::Button, b, radius);
         g.stroke_round(b, radius, if main { c.accent } else { c.border }, 1.0);
         let label = zing_core::i18n::tr(label);
         let w = g.measure(label, Font::Text);

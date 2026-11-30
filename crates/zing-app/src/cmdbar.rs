@@ -264,6 +264,13 @@ impl App {
             items.push(MenuItem::new(tr!("從命令列移除"), Action::BarRemove(i)));
             items.push(MenuItem { enabled: i > 0, ..MenuItem::new(tr!("左移"), Action::BarMove(i, -1)) });
             items.push(MenuItem { enabled: i + 1 < n, ..MenuItem::new(tr!("右移"), Action::BarMove(i, 1)) });
+            if self.config.cmdbar.get(i).is_some_and(|it| !it.is_separator()) {
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new(tr!("背景圖片…"), Action::BarBackground(i, true)));
+                if self.config.cmdbar.get(i).is_some_and(|it| !it.background.is_empty()) {
+                    items.push(MenuItem::new(tr!("移除背景圖片"), Action::BarBackground(i, false)));
+                }
+            }
             items.push(MenuItem::separator());
         }
         items.push(MenuItem { icon: core::glyph("settings"), ..MenuItem::new(tr!("自訂命令列…"), Action::Exec("cmdbar.edit".into())) });
@@ -468,6 +475,11 @@ impl App {
             let focused = self.bar_focus == Some(i);
             if (self.hover == Hit::CmdButton(k) || focused) && !disabled {
                 g.fill_round(r, radius, c.hover);
+            }
+            if it.background.is_empty() {
+                self.paint_skin(zing_core::theme::Skin::BarButton, r, radius);
+            } else {
+                self.paint_image_skin(&it.background, zing_core::theme::Skin::BarButton, r, radius);
             }
             if focused {
                 g.stroke_round(r, radius, c.accent, 2.0);

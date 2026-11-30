@@ -818,6 +818,11 @@ fn run_modal(hwnd: HWND, modal: Modal) {
                 with_app(|a| a.thumbs.set_custom(path, Some(img)));
             }
         }
+        Modal::PickBarBackground { item } => {
+            if let Some(img) = crate::thumbs::image_dialog(hwnd) {
+                with_app(|a| a.set_bar_background(item, img));
+            }
+        }
         Modal::PickBarIcon { item } => {
             if let Some(img) = crate::thumbs::image_dialog(hwnd) {
                 with_app(|a| a.set_bar_image(item, img));

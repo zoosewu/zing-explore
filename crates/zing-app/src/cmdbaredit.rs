@@ -39,6 +39,8 @@ pub enum Row {
     Icons(usize, usize),
     /// 展開的按鈕：選擇圖片、預設圖示
     IconActions(usize),
+    /// 展開的按鈕：這個按鈕自己的背景圖片、移除
+    BackgroundActions(usize),
     AddSeparator,
     Group(&'static str),
     /// 可加入的命令：（命令, 名稱）
@@ -53,6 +55,8 @@ pub const PART_REMOVE: usize = 2;
 pub const PART_DRAG: usize = 3;
 pub const PART_IMAGE: usize = 0;
 pub const PART_DEFAULT_ICON: usize = 1;
+pub const PART_BACKGROUND: usize = 0;
+pub const PART_NO_BACKGROUND: usize = 1;
 
 impl App {
     pub fn open_cmdbar_editor(&mut self) {
@@ -72,6 +76,7 @@ impl App {
                 out.push(Row::Name(i));
                 out.extend((0..GLYPHS.len().div_ceil(GLYPH_COLS)).map(|l| Row::Icons(i, l)));
                 out.push(Row::IconActions(i));
+                out.push(Row::BackgroundActions(i));
             }
         }
         out.push(Row::AddSeparator);
@@ -150,7 +155,7 @@ impl App {
                     Rect::new(l, r.t + 2.0, l + s, r.b - 2.0)
                 })
                 .collect(),
-            Row::IconActions(_) => {
+            Row::IconActions(_) | Row::BackgroundActions(_) => {
                 let half = (r.w() - 24.0 - 6.0) / 2.0;
                 vec![Rect::new(r.l + 24.0, r.t + 2.0, r.l + 24.0 + half, r.b - 2.0), Rect::new(r.l + 30.0 + half, r.t + 2.0, r.r, r.b - 2.0)]
             }
@@ -183,7 +188,7 @@ impl App {
             if let Some(p) = self.bar_parts(row, r).iter().position(|p| p.contains(x, y)) {
                 return Hit::BarEditPart(k, p);
             }
-            return if matches!(row, Row::Icons(..) | Row::IconActions(_)) { Hit::BarEditPanel } else { Hit::BarEditRow(k) };
+            return if matches!(row, Row::Icons(..) | Row::IconActions(_) | Row::BackgroundActions(_)) { Hit::BarEditPanel } else { Hit::BarEditRow(k) };
         }
         Hit::BarEditPanel
     }
@@ -218,7 +223,7 @@ impl App {
                 part(PART_DOWN),
                 part(PART_REMOVE),
             ],
-            Row::Icons(..) | Row::IconActions(_) => (0..parts.len()).map(part).collect(),
+            Row::Icons(..) | Row::IconActions(_) | Row::BackgroundActions(_) => (0..parts.len()).map(part).collect(),
             Row::Name(_) | Row::AddSeparator | Row::Avail(..) | Row::Custom => vec![(Hit::BarEditRow(k), r)],
         }
     }
@@ -261,6 +266,13 @@ impl App {
                     if let (Some(it), Some((name, _))) = (self.config.cmdbar.get_mut(i), GLYPHS.get(line * GLYPH_COLS + p)) {
                         it.icon = format!("glyph:{name}");
                         self.cmdbar_changed();
+                    }
+                }
+                Some(Row::BackgroundActions(i)) => {
+                    if p == PART_BACKGROUND {
+                        self.modal = Some(Modal::PickBarBackground { item: i });
+                    } else {
+                        self.set_bar_background(i, String::new());
                     }
                 }
                 Some(Row::IconActions(i)) => {
@@ -376,11 +388,19 @@ impl App {
         let label = cmd.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
         let bar = &mut self.config.cmdbar;
         let at = bar.iter().position(|i| i.cmd == core::MENU_MORE).unwrap_or(bar.len());
-        bar.insert(at, Item { cmd: cmd.to_string(), label, icon: String::new() });
+        bar.insert(at, Item { label, ..Item::new(cmd) });
         if let Some(ed) = self.cmdbar_editor_mut() {
             ed.expanded = Some(at);
         }
         self.cmdbar_changed();
+    }
+
+    /// 按鈕自己的背景圖片（空字串：移除，改用主題的命令列按鈕圖片）
+    pub fn set_bar_background(&mut self, i: usize, path: String) {
+        if let Some(it) = self.config.cmdbar.get_mut(i) {
+            it.background = path;
+            self.cmdbar_changed();
+        }
     }
 
     /// 選擇圖片的結果
@@ -471,8 +491,13 @@ impl App {
                         g.text(gl, Font::Glyph, Rect::new(cell.l + (cell.w() - 16.0) / 2.0, cell.t, cell.r, cell.b), c.text);
                     }
                 }
-                Row::IconActions(_) => {
-                    for (p, label) in [(PART_IMAGE, tr!("選擇圖片…")), (PART_DEFAULT_ICON, tr!("預設圖示"))] {
+                Row::IconActions(_) | Row::BackgroundActions(_) => {
+                    let labels = if matches!(row, Row::IconActions(_)) {
+                        [(PART_IMAGE, tr!("選擇圖片…")), (PART_DEFAULT_ICON, tr!("預設圖示"))]
+                    } else {
+                        [(PART_BACKGROUND, tr!("背景圖片…")), (PART_NO_BACKGROUND, tr!("移除背景圖片"))]
+                    };
+                    for (p, label) in labels {
                         let b = parts[p];
                         g.fill_round(b, radius, if part_hover(p) { c.hover } else { c.background });
                         g.stroke_round(b, radius, c.border, 1.0);

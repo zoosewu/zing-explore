@@ -143,6 +143,8 @@ pub enum Modal {
     PickThumb { path: String },
     /// 自訂命令列：選擇按鈕的圖片
     PickBarIcon { item: usize },
+    /// 命令列按鈕自己的背景圖片
+    PickBarBackground { item: usize },
 }
 
 /// 輸入框（`ask`）的答案交給誰

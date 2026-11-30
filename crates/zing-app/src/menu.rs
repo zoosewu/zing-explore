@@ -15,6 +15,8 @@ pub enum Action {
     /// 命令列第 i 個按鈕：移除、左右移動
     BarRemove(usize),
     BarMove(usize, isize),
+    /// 命令列按鈕自己的背景圖片：true 選擇圖片、false 移除
+    BarBackground(usize, bool),
     /// 把命令加到命令列（「⋯」前面）
     BarAdd(String),
     /// 右鍵選單中程式自己的項目（`entry_menu_extras` 的 id, 對象）
@@ -243,6 +245,8 @@ impl App {
             }
             Action::BarRemove(i) => self.cmdbar_remove(i),
             Action::BarMove(i, d) => self.cmdbar_move(i, d),
+            Action::BarBackground(i, true) => self.modal = Some(crate::app::Modal::PickBarBackground { item: i }),
+            Action::BarBackground(i, false) => self.set_bar_background(i, String::new()),
             Action::BarAdd(cmd) => self.cmdbar_add(&cmd),
             Action::Extra(id, target) => self.on_compact_extra(id, target),
             Action::ShellMenu => self.show_full_context_menu(),

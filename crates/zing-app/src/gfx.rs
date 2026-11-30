@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap1, ID2D1DeviceContext,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BRUSH_PROPERTIES, D2D1_EXTEND_MODE_CLAMP, D2D1CreateFactory, ID2D1Bitmap1, ID2D1DeviceContext,
     ID2D1Factory1, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
@@ -684,14 +684,39 @@ impl Gfx {
 
     /// 以 `key` 快取點陣圖（還沒建立時從 `p` 建立；`size` 是圖片的像素大小），等比放大到蓋滿 `r`、
     /// 超出的部分裁掉（置中；背景圖片）。回傳是否有畫（沒有點陣圖也沒有像素時是 false）
-    pub fn cover_image(&self, key: &str, p: Option<&crate::icons::IconPixels>, size: (u32, u32), r: Rect, opacity: f32) -> bool {
+    /// `radius` 大於 0 時裁成圓角（物件的圖片，以點陣圖筆刷填滿圓角矩形）
+    pub fn cover_image(&self, key: &str, p: Option<&crate::icons::IconPixels>, size: (u32, u32), r: Rect, radius: f32, opacity: f32) -> bool {
         if r.w() <= 0.0 || r.h() <= 0.0 || size.0 == 0 || size.1 == 0 {
             return false;
         }
         let (Some(rt), Some(bmp)) = (&self.rt, self.keyed_bitmap(key, p)) else { return false };
-        let src = cover_source(size.0 as f32, size.1 as f32, r.w(), r.h());
-        // 背景圖片解碼成接近螢幕的大小，縮放比例接近 1，線性內插就夠了（每一幀都畫）
-        unsafe { rt.DrawBitmap(&*bmp, Some(&r.d2d()), opacity, D2D1_INTERPOLATION_MODE_LINEAR, Some(&src.d2d()), None) };
+        let (bw, bh) = (size.0 as f32, size.1 as f32);
+        if radius <= 0.0 {
+            let src = cover_source(bw, bh, r.w(), r.h());
+            // 背景圖片解碼成接近螢幕的大小，縮放比例接近 1，線性內插就夠了（每一幀都畫）
+            unsafe { rt.DrawBitmap(&*bmp, Some(&r.d2d()), opacity, D2D1_INTERPOLATION_MODE_LINEAR, Some(&src.d2d()), None) };
+            return true;
+        }
+        // 點陣圖是 96 DPI：一個像素是一個 DIP；放大到蓋滿 r、置中
+        let k = (r.w() / bw).max(r.h() / bh);
+        let transform = windows_numerics::Matrix3x2 {
+            M11: k,
+            M12: 0.0,
+            M21: 0.0,
+            M22: k,
+            M31: r.l + (r.w() - bw * k) / 2.0,
+            M32: r.t + (r.h() - bh * k) / 2.0,
+        };
+        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+            extendModeX: D2D1_EXTEND_MODE_CLAMP,
+            extendModeY: D2D1_EXTEND_MODE_CLAMP,
+            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+        };
+        let Ok(brush) = (unsafe { rt.CreateBitmapBrush(&*bmp, Some(&props), Some(&D2D1_BRUSH_PROPERTIES { opacity, transform })) }) else {
+            return false;
+        };
+        let rr = D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius };
+        unsafe { rt.FillRoundedRectangle(&rr, &brush) };
         true
     }
 

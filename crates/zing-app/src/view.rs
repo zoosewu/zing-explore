@@ -9,7 +9,7 @@ use zing_core::path;
 use zing_core::sort::SortKey;
 use zing_core::folderview::ViewMode;
 use zing_core::grid::Grid;
-use zing_core::theme::AddressStyle;
+use zing_core::theme::{AddressStyle, Skin};
 
 use crate::app::{App, Focus};
 use crate::gfx::{Font, Rect, glyph};
@@ -824,8 +824,10 @@ impl App {
             if is_current {
                 let sel = if self.theme.chrome.selection_after_icon { Rect::new(x + 40.0, row.t, row.r, row.b) } else { row };
                 g.fill_round(sel, self.theme.metrics.radius, if self.focus == Focus::Tree { c.selection } else { c.selection_inactive });
+                self.paint_skin(Skin::Selection, sel, self.theme.metrics.radius);
             } else if self.hover == Hit::TreeRow(i) || self.hover == Hit::TreeArrow(i) {
                 g.fill_round(row, self.theme.metrics.radius, c.hover);
+                self.paint_skin(Skin::Hover, row, self.theme.metrics.radius);
             }
             if self.focus == Focus::Tree && self.tree.focus == i {
                 let ring = if is_current { c.ring_on_selection() } else { c.accent };
@@ -884,6 +886,7 @@ impl App {
             } else if self.hover == Hit::Tab(p, t) || self.hover == Hit::TabClose(p, t) || self.drop_tab == Some((p, t)) {
                 g.fill_round(r.inset(0.0, 2.0), radius, c.hover);
             }
+            self.paint_skin(Skin::Tab, *r, radius);
             if self.drop_tab == Some((p, t)) {
                 g.stroke_round(r.inset(1.0, 3.0), radius, c.accent, 2.0);
             }
@@ -972,8 +975,10 @@ impl App {
                 let (nl, _) = pl.cols[0];
                 let sel = if self.theme.chrome.selection_after_icon { Rect::new(nl + 34.0, row.t, row.r, row.b) } else { row };
                 g.fill_round(sel, radius, if list_focused { c.selection } else { c.selection_inactive });
+                self.paint_skin(Skin::Selection, sel, radius);
             } else if self.hover == Hit::Row(p, i) {
                 g.fill_round(row, radius, c.hover);
+                self.paint_skin(Skin::Hover, row, radius);
             }
             if list_focused && i == tab.focus {
                 // 選取底色不含圖示時框也只框住文字部分
@@ -1082,8 +1087,10 @@ impl App {
                 g.fill_round(r, radius, c.accent.with_alpha(70));
             } else if selected {
                 g.fill_round(r, radius, if list_focused { c.selection } else { c.selection_inactive });
+                self.paint_skin(Skin::Selection, r, radius);
             } else if self.hover == Hit::Row(p, i) {
                 g.fill_round(r, radius, c.hover);
+                self.paint_skin(Skin::Hover, r, radius);
             }
             if list_focused && i == tab.focus {
                 g.stroke_round(r, radius, if on_selection { c.ring_on_selection() } else { c.accent }, 1.0);

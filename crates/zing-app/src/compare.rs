@@ -449,6 +449,7 @@ impl App {
         let hot = |p: usize| self.hover == Hit::ComparePart(p);
         let dir = parts[PART_DIRECTION];
         g.fill_round(dir, radius, if hot(PART_DIRECTION) { c.hover } else { c.background });
+        self.paint_skin(zing_core::theme::Skin::Dropdown, dir, radius);
         g.stroke_round(dir, radius, c.border, 1.0);
         g.text(&format!("{} ▾", zing_core::i18n::tr(direction_label(cp.direction))), Font::Text, Rect::new(dir.l + 10.0, dir.t, dir.r - 4.0, dir.b), c.text);
         let mirror = parts[PART_MIRROR];

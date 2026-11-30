@@ -151,6 +151,9 @@ impl ThemeEditor {
         expand(&mut out, Target::Mode);
         let mut group = "";
         for (i, f) in FIELDS.iter().enumerate() {
+            if !theme.field_shown(f) {
+                continue;
+            }
             if f.group != group {
                 group = f.group;
                 out.push(Row::Header(tr(group)));
@@ -185,7 +188,7 @@ fn mode_code(m: zing_core::theme::Mode) -> &'static str {
 impl App {
     pub fn open_theme_editor(&mut self) {
         if self.theme_editor().is_none() {
-            self.open_side(crate::sidepanel::SidePanel::Theme(ThemeEditor::new(self.theme.clone(), self.theme_name.clone())));
+            self.open_side(crate::sidepanel::SidePanel::Theme(Box::new(ThemeEditor::new(self.theme.clone(), self.theme_name.clone()))));
         }
         self.invalidate();
     }
@@ -738,7 +741,7 @@ impl App {
                         (tr!("深淺色"), v)
                     };
                     g.text(label, Font::Text, label_rect, c.text);
-                    g.text(&format!("{value} ▾"), Font::Text, rr.value, c.text);
+                    self.paint_dropdown(rr.value, value);
                 }
                 Row::Field(i) => {
                     let f = &FIELDS[i];
@@ -773,14 +776,7 @@ impl App {
                             g.text(&v, Font::Text, Rect::new(rr.plus.r + 6.0, rr.row.t, rr.value.r, rr.row.b), c.text_secondary);
                         }
                         FieldKind::Bool => {
-                            let on = v == "true";
-                            let h = (rr.row.h() - 10.0).clamp(10.0, 18.0);
-                            let track = Rect::new(rr.value.l, rr.row.t + (rr.row.h() - h) / 2.0, rr.value.l + h * 1.8, rr.row.t + (rr.row.h() + h) / 2.0);
-                            g.fill_round(track, h / 2.0, if on { c.accent } else { c.background });
-                            g.stroke_round(track, h / 2.0, if on { c.accent } else { c.border }, 1.0);
-                            let d = h - 6.0;
-                            let kx = if on { track.r - 3.0 - d } else { track.l + 3.0 };
-                            g.fill_round(Rect::new(kx, track.t + 3.0, kx + d, track.b - 3.0), d / 2.0, if on { c.background } else { c.text_secondary });
+                            self.paint_switch(rr.row, rr.value.l, v == "true", true);
                         }
                         FieldKind::Image if v.is_empty() => g.text(tr!("選擇圖片…"), Font::Text, rr.value, c.text_secondary),
                         FieldKind::Image => g.text(&v, Font::Text, rr.value, c.text),
@@ -790,7 +786,7 @@ impl App {
                             } else {
                                 choice_label(&v).to_string()
                             };
-                            g.text(&format!("{shown} ▾"), Font::Text, rr.value, c.text);
+                            self.paint_dropdown(rr.value, &shown);
                         }
                     }
                     if !self.theme.is_default(f) {

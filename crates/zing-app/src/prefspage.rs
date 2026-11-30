@@ -675,11 +675,23 @@ impl App {
             (false, false) => (c.background, c.border, c.border),
         };
         g.fill_round(track, h / 2.0, fill);
+        self.paint_skin(zing_core::theme::Skin::Toggle, track, h / 2.0);
         g.stroke_round(track, h / 2.0, edge, 1.0);
         let d = h - 6.0;
         let x = if on { track.r - 3.0 - d } else { track.l + 3.0 };
         g.fill_round(Rect::new(x, track.t + 3.0, x + d, track.b - 3.0), d / 2.0, knob);
         track.r
+    }
+
+    /// 下拉選單的值（一般文字加「▾」）：主題設了下拉選單的圖片時，圖片畫在文字的範圍
+    pub fn paint_dropdown(&self, r: Rect, value: &str) {
+        let text = format!("{value} ▾");
+        if self.theme.image.dropdown.is_set() {
+            let w = self.gfx.measure(&text, Font::Text);
+            let b = Rect::new(r.l - 6.0, r.t + 2.0, (r.l + w + 6.0).min(r.r), r.b - 2.0);
+            self.paint_skin(zing_core::theme::Skin::Dropdown, b, self.theme.metrics.radius);
+        }
+        self.gfx.text(&text, Font::Text, r, self.theme.color.text);
     }
 
     pub fn paint_settings(&self, r: Rect) {
@@ -774,7 +786,7 @@ impl App {
                     let vr = Rect::new(value.l, rr.t, rr.r - 6.0, rr.b);
                     match p.kind {
                         Kind::Choice(_) | Kind::Theme => {
-                            g.text(&format!("{} ▾", choice_label(p, &v)), Font::Text, vr, c.text);
+                            self.paint_dropdown(vr, &choice_label(p, &v));
                         }
                         Kind::Bool => {
                             let on = v == "true";

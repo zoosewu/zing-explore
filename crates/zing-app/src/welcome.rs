@@ -287,7 +287,7 @@ impl App {
             match p.kind {
                 Kind::Choice(_) | Kind::Theme => {
                     let v = self.config.pref_value(p.key);
-                    g.text(&format!("{} ▾", choice_label(p, &v)), Font::Text, *control, c.text);
+                    self.paint_dropdown(*control, &choice_label(p, &v));
                 }
                 Kind::Bool | Kind::DefaultApp | Kind::IndexService => {
                     let (on, enabled) = self.welcome_switch(k).unwrap_or_default();

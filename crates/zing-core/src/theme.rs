@@ -188,6 +188,9 @@ impl Default for Image {
     }
 }
 
+/// 物件圖片的預設強度（物件小、圖片就在文字底下，比整個視窗的背景淡）
+const SKIN_STRENGTH: f32 = 40.0;
+
 impl Image {
     pub fn is_set(&self) -> bool {
         !self.file.is_empty()
@@ -200,11 +203,73 @@ impl Image {
 }
 
 /// 主題的圖片
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Images {
     /// 整個視窗的背景（資料夾的 `.background.*` 在它的窗格中優先）
     pub window: Image,
+    /// 物件的圖片（`Skin`）：畫在物件的底色上、文字底下，不透明度是強度
+    pub tab: Image,
+    pub bar_button: Image,
+    pub button: Image,
+    pub toggle: Image,
+    pub dropdown: Image,
+    pub selection: Image,
+    pub hover: Image,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        let skin = Image { file: String::new(), strength: SKIN_STRENGTH };
+        Images {
+            window: Image::default(),
+            tab: skin.clone(),
+            bar_button: skin.clone(),
+            button: skin.clone(),
+            toggle: skin.clone(),
+            dropdown: skin.clone(),
+            selection: skin.clone(),
+            hover: skin,
+        }
+    }
+}
+
+/// 可以設定圖片的物件
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skin {
+    /// 分頁
+    Tab,
+    /// 命令列的按鈕
+    BarButton,
+    /// 面板與對話框底部的按鈕
+    Button,
+    /// 開關
+    Toggle,
+    /// 下拉選單
+    Dropdown,
+    /// 清單、樹狀列中選取的列
+    Selection,
+    /// 清單、樹狀列中游標停住的列
+    Hover,
+}
+
+impl Images {
+    pub fn skin(&self, s: Skin) -> &Image {
+        match s {
+            Skin::Tab => &self.tab,
+            Skin::BarButton => &self.bar_button,
+            Skin::Button => &self.button,
+            Skin::Toggle => &self.toggle,
+            Skin::Dropdown => &self.dropdown,
+            Skin::Selection => &self.selection,
+            Skin::Hover => &self.hover,
+        }
+    }
+
+    /// 所有的圖片（驗證、匯出用）
+    pub fn all(&self) -> [&Image; 8] {
+        [&self.window, &self.tab, &self.bar_button, &self.button, &self.toggle, &self.dropdown, &self.selection, &self.hover]
+    }
 }
 
 /// 介面外框的樣式（主題能改變的版面細節）
@@ -418,11 +483,12 @@ impl Theme {
         if !sane(m.row_height, 12.0, 96.0) || !sane(m.tree_width, 80.0, 1200.0) {
             return Err(tr!("metrics 數值超出合理範圍").into());
         }
-        let img = &self.image.window;
-        if !sane(img.strength, 0.0, 100.0) {
-            return Err(tr!("圖片的強度需介於 0 到 100").into());
+        for img in self.image.all() {
+            if !sane(img.strength, 0.0, 100.0) {
+                return Err(tr!("圖片的強度需介於 0 到 100").into());
+            }
+            valid_image_file(&img.file)?;
         }
-        valid_image_file(&img.file)?;
         Ok(())
     }
 
@@ -496,13 +562,51 @@ pub const FIELDS: &[Field] = &[
     Field { group: tr_key!("外觀"), label: tr_key!("標題列 Mica 效果"), path: &["effects", "backdrop"], kind: FieldKind::Choice(&["mica", "none"]) },
     Field { group: tr_key!("圖片"), label: tr_key!("背景圖片"), path: &["image", "window", "file"], kind: FieldKind::Image },
     num(tr_key!("圖片"), tr_key!("背景圖片的強度"), &["image", "window", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("分頁的圖片"), &["image", "tab", "file"]),
+    num(tr_key!("圖片"), tr_key!("分頁圖片的強度"), &["image", "tab", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("命令列按鈕的圖片"), &["image", "bar_button", "file"]),
+    num(tr_key!("圖片"), tr_key!("命令列按鈕圖片的強度"), &["image", "bar_button", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("按鈕的圖片"), &["image", "button", "file"]),
+    num(tr_key!("圖片"), tr_key!("按鈕圖片的強度"), &["image", "button", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("開關的圖片"), &["image", "toggle", "file"]),
+    num(tr_key!("圖片"), tr_key!("開關圖片的強度"), &["image", "toggle", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("下拉選單的圖片"), &["image", "dropdown", "file"]),
+    num(tr_key!("圖片"), tr_key!("下拉選單圖片的強度"), &["image", "dropdown", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("選取的圖片"), &["image", "selection", "file"]),
+    num(tr_key!("圖片"), tr_key!("選取圖片的強度"), &["image", "selection", "strength"], 0.0, 100.0, 5.0),
+    image(tr_key!("游標停住的圖片"), &["image", "hover", "file"]),
+    num(tr_key!("圖片"), tr_key!("游標停住圖片的強度"), &["image", "hover", "strength"], 0.0, 100.0, 5.0),
 ];
+
+const fn image(label: &'static str, path: &'static [&'static str]) -> Field {
+    Field { group: tr_key!("圖片"), label, path, kind: FieldKind::Image }
+}
+
+impl Theme {
+    /// 主題編輯器要不要顯示這個欄位：圖片的強度只在設定了圖片時顯示
+    pub fn field_shown(&self, f: &Field) -> bool {
+        match f.path {
+            ["image", slot, "strength"] => {
+                FIELDS.iter().find(|g| g.path == ["image", *slot, "file"]).is_none_or(|g| !self.field_value(g).is_empty())
+            }
+            _ => true,
+        }
+    }
+}
 
 /// 欄位的說明（主題編輯面板的提示：這個顏色或尺寸用在畫面的哪裡）
 pub fn field_hint(f: &Field) -> Option<&'static str> {
     match f.path {
         ["image", "window", "file"] => return Some(tr!("畫在整個視窗底下；資料夾裡有 .background 圖片時，那個窗格改用它")),
         ["image", "window", "strength"] => return Some(tr!("圖片透出來的程度：越高越明顯，文字也越不容易看清楚")),
+        ["image", "tab", "file"] => return Some(tr!("畫在每個分頁上")),
+        ["image", "bar_button", "file"] => return Some(tr!("畫在命令列的每個按鈕上；按鈕也可以在右鍵選單或「自訂命令列」個別設定")),
+        ["image", "button", "file"] => return Some(tr!("面板與對話框底部的按鈕（儲存、取消…）")),
+        ["image", "toggle", "file"] => return Some(tr!("設定裡的開關")),
+        ["image", "dropdown", "file"] => return Some(tr!("設定裡從幾個值中選一個的下拉選單")),
+        ["image", "selection", "file"] => return Some(tr!("檔案清單與樹狀列中選取的項目")),
+        ["image", "hover", "file"] => return Some(tr!("檔案清單與樹狀列中游標停住的項目")),
+        ["image", _, "strength"] => return Some(tr!("圖片的不透明度：越高越明顯，文字也越不容易看清楚")),
         _ => {}
     }
     Some(match *f.path.last()? {
@@ -834,6 +938,27 @@ mod editor_tests {
         assert!(t3.reset_field(file).unwrap().image.window.file.is_empty());
         // 換風格保留圖片
         assert_eq!(t3.rebased(Style::Fluent, Mode::Light).image, t3.image);
+    }
+
+    #[test]
+    fn skin_images() {
+        let t = Theme::dark();
+        let strength = field("分頁圖片的強度");
+        assert!(!t.field_shown(strength), "沒有圖片時不顯示強度");
+        assert!(t.field_shown(field("分頁的圖片")) && t.field_shown(field("列高")));
+        let t = t.with_field(field("分頁的圖片"), "布.png").unwrap();
+        assert!(t.field_shown(strength));
+        assert_eq!((t.image.skin(Skin::Tab).file.as_str(), t.image.skin(Skin::Tab).strength), ("布.png", 40.0));
+        assert!(t.with_field(field("選取的圖片"), "a.exe").is_err());
+        // 每一種都包進匯出的主題檔
+        let mut t = t.with_field(field("選取的圖片"), "光.jpg").unwrap();
+        t.name = "皮".into();
+        let text = embed_images(&t.diff_toml(&t.base()), |_| Some(vec![7]));
+        let (clean, files) = extract_images(&text, "皮").unwrap();
+        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["皮-selection.jpg", "皮-tab.png"]);
+        let back = Theme::from_toml(&clean).unwrap();
+        assert_eq!((back.image.tab.file.as_str(), back.image.selection.file.as_str()), ("皮-tab.png", "皮-selection.jpg"));
     }
 
     #[test]

@@ -5515,7 +5515,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                 expect("圖片檔名", a.theme.image.window.file.as_str(), "smoke-image-window.bmp")?;
                 let p = a.theme_backdrop_path().ok_or("沒有圖片的路徑")?;
                 expect("圖片寫進 themes 資料夾", std::path::Path::new(&p).is_file(), true)?;
-                expect("解碼好了", a.backdrops.ready(&p, 0), true)?;
+                expect("解碼好了", a.backdrops.ready(&p, 0, 0), true)?;
                 // 畫完一幀後主題的顏色還原成不透明
                 expect("還原", (a.glass, a.theme.color.surface.a, a.theme.color.background.a), (false, 255, 255))
             },
@@ -5561,7 +5561,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                     let attrs = std::fs::metadata(&bg).map(|m| std::os::windows::fs::MetadataExt::file_attributes(&m)).unwrap_or(0);
                     expect("隱藏", attrs & 0x2 != 0, true)?;
                     expect("清單看不到（隱藏檔）", names(a).iter().any(|n| n == ".background.bmp"), false)?;
-                    expect("解碼好了", a.backdrops.ready(&p, stamp), true)?;
+                    expect("解碼好了", a.backdrops.ready(&p, stamp, 0), true)?;
                     expect("主題的圖片與資料夾背景", a.backdrops.len(), 2)
                 }
             },
@@ -5623,6 +5623,98 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                 expect("主題名稱", a.theme_name.as_str(), "dark")?;
                 expect("圖片", a.backdrops.len(), 0)
             }
+        },
+    ));
+
+    // ------------------------------------------------ 物件圖片（主題的 [image.<物件>]、命令列按鈕自己的背景圖片）
+    let skin_file = || crate::settings::themes_dir().join("smoke-skin.bmp").to_string_lossy().into_owned();
+    v.push(
+        step(
+            "物件圖片：主題設定分頁、按鈕、開關、下拉選單、選取、游標停住的圖片",
+            move |_| {
+                let _ = harness_io(|| std::fs::create_dir_all(crate::settings::themes_dir()));
+                let _ = harness_io(|| std::fs::write(skin_file(), gradient_bmp(240, 120, [200, 60, 140])));
+                with_app(|a| {
+                    let mut t = a.theme.clone();
+                    for img in [&mut t.image.tab, &mut t.image.bar_button, &mut t.image.button, &mut t.image.toggle, &mut t.image.dropdown, &mut t.image.selection, &mut t.image.hover] {
+                        img.file = "smoke-skin.bmp".into();
+                        img.strength = 60.0;
+                    }
+                    a.apply_theme(t);
+                    let tab = a.tab_mut();
+                    tab.select_only(0);
+                });
+            },
+            move |_, a| {
+                // 每種物件用同一張圖：只解碼一次
+                expect("解碼好了", a.backdrops.ready(&skin_file(), 0, crate::backdrop::SKIN_PX), true)?;
+                expect("只有一張", a.backdrops.len(), 1)
+            },
+        )
+        .slow(),
+    );
+    v.push(step("截圖：物件圖片（分頁、命令列、選取）", |_| {}, |c, _| screenshot(c, "37-物件圖片")));
+    v.push(step("物件圖片：設定對話框的按鈕、開關、下拉選單", |_| exec("settings.open"), |_, a| {
+        expect("設定開著", a.settings_page().is_some(), true)
+    }));
+    v.push(step("截圖：物件圖片（設定）", |_| {}, |c, _| screenshot(c, "38-物件圖片-設定")));
+    v.push(step(
+        "物件圖片：主題編輯器只顯示設了圖片的強度",
+        |_| {
+            with_app(|a| a.close_side_panels());
+            exec("theme.edit");
+        },
+        |_, a| {
+            use crate::themepanel::Row;
+            let rows = a.theme_rows();
+            let shown = |label: &str| {
+                let i = zing_core::theme::FIELDS.iter().position(|f| f.label == label).unwrap();
+                rows.contains(&Row::Field(i))
+            };
+            expect("分頁圖片的強度", shown("分頁圖片的強度"), true)?;
+            expect("背景圖片的強度（沒有背景圖片）", shown("背景圖片的強度"), false)
+        },
+    ));
+    v.push(
+        step(
+            "物件圖片：命令列按鈕自己的背景圖片（右鍵選單）",
+            |_| {
+                with_app(|a| a.close_side_panels());
+                let img = path::join(&zing_core::testdir::dir().to_string_lossy(), "smoke-bar-bg.bmp");
+                let _ = harness_io(|| std::fs::write(&img, gradient_bmp(160, 80, [40, 200, 80])));
+                with_app(|a| {
+                    let i = a.config.cmdbar.iter().position(|it| !it.is_separator() && !it.is_menu()).unwrap_or(0);
+                    a.set_bar_background(i, img);
+                });
+            },
+            |_, a| {
+                let i = a.config.cmdbar.iter().position(|it| !it.background.is_empty()).ok_or("沒有設定背景圖片的按鈕")?;
+                let img = a.config.cmdbar[i].background.clone();
+                expect("解碼好了", a.backdrops.ready(&img, 0, crate::backdrop::SKIN_PX), true)?;
+                a.cmdbar_right_click(Some(i), 10.0, 10.0);
+                let labels: Vec<String> = a.menu.as_ref().map(|m| m.levels[0].items.iter().map(|it| it.label.clone()).collect()).unwrap_or_default();
+                a.menu = None;
+                expect("右鍵選單可以移除", labels.iter().any(|l| l == "移除背景圖片"), true)
+            },
+        )
+        .slow(),
+    );
+    v.push(step(
+        "物件圖片：移除按鈕的背景圖片、換回深色主題後全部釋放",
+        |_| {
+            with_app(|a| {
+                if let Some(i) = a.config.cmdbar.iter().position(|it| !it.background.is_empty()) {
+                    a.set_bar_background(i, String::new());
+                }
+            });
+            let _ = harness_io(|| std::fs::remove_file(path::join(&zing_core::testdir::dir().to_string_lossy(), "smoke-bar-bg.bmp")));
+            exec("theme.set dark");
+        },
+        move |_, a| {
+            expect("沒有按鈕有背景圖片", a.config.cmdbar.iter().all(|it| it.background.is_empty()), true)?;
+            expect("主題", a.theme_name.as_str(), "dark")?;
+            let _ = std::fs::remove_file(skin_file());
+            expect("圖片", a.backdrops.len(), 0)
         },
     ));
 

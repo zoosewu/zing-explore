@@ -26,11 +26,14 @@ pub struct Item {
     /// 空字串：用命令的預設圖示；`glyph:名稱` 或圖片檔的路徑
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    /// 這個按鈕自己的背景圖片（圖片檔的路徑）；空字串：用主題的命令列按鈕圖片
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub background: String,
 }
 
 impl Item {
     pub fn new(cmd: &str) -> Self {
-        Item { cmd: cmd.into(), label: String::new(), icon: String::new() }
+        Item { cmd: cmd.into(), label: String::new(), icon: String::new(), background: String::new() }
     }
 
     pub fn is_separator(&self) -> bool {
@@ -108,7 +111,7 @@ fn with_buttons(mut items: Vec<Item>, buttons: &[crate::config::Button]) -> Vec<
             continue;
         }
         let at = items.iter().position(|i| i.cmd == MENU_MORE).unwrap_or(items.len());
-        items.insert(at, Item { cmd: b.cmd.clone(), label: b.label.clone(), icon: String::new() });
+        items.insert(at, Item { label: b.label.clone(), ..Item::new(&b.cmd) });
     }
     items
 }
@@ -369,8 +372,8 @@ mod tests {
     #[test]
     fn roundtrip() {
         let mut items = defaults();
-        items.push(Item { cmd: "run x.exe".into(), label: "X".into(), icon: "glyph:star".into() });
-        items.push(Item { cmd: "run y.exe".into(), label: "Y".into(), icon: r"C:\圖示\y.png".into() });
+        items.push(Item { label: "X".into(), icon: "glyph:star".into(), ..Item::new("run x.exe") });
+        items.push(Item { label: "Y".into(), icon: r"C:\圖示\y.png".into(), background: r"D:\圖\山.jpg".into(), ..Item::new("run y.exe") });
         let text = to_toml(&items);
         let (back, w) = load(Some(&text), &[]);
         assert!(w.is_none());
