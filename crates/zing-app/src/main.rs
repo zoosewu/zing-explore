@@ -41,6 +41,7 @@ mod sidepanel;
 mod script;
 mod search;
 mod sizes;
+mod tabmeta;
 mod tabmove;
 mod terminal;
 mod themeedit;

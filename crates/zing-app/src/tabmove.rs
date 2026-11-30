@@ -17,6 +17,7 @@ pub struct TabDrop {
     pub path: String,
     pub back: Vec<String>,
     pub forward: Vec<String>,
+    pub look: crate::settings::TabLook,
     /// 放開時游標的位置（螢幕座標，實體像素）
     pub screen: (i32, i32),
 }
@@ -87,7 +88,7 @@ impl App {
         });
         crate::hub::open_window(crate::hub::WindowInit {
             restore: Some(crate::settings::WindowSession {
-                panes: vec![crate::settings::PaneState { tabs: vec![drop.path], active: 0 }],
+                panes: vec![crate::settings::PaneState::of([(drop.path, drop.look)], 0)],
                 ..Default::default()
             }),
             rect,
@@ -101,7 +102,7 @@ impl App {
     fn detach_tab(&mut self, p: usize, t: usize, close_window: bool) -> Option<TabDrop> {
         let total: usize = self.panes.iter().map(|pane| pane.tabs.len()).sum();
         let tab = &self.panes[p].tabs[t];
-        let drop = TabDrop { path: tab.path.clone(), back: tab.back.clone(), forward: tab.forward.clone(), screen: (0, 0) };
+        let drop = TabDrop { path: tab.path.clone(), back: tab.back.clone(), forward: tab.forward.clone(), look: tab.look.clone(), screen: (0, 0) };
         if total <= 1 {
             if !close_window {
                 return None;
@@ -135,6 +136,7 @@ impl App {
         let mut tab = self.new_tab(drop.path);
         tab.back = drop.back;
         tab.forward = drop.forward;
+        tab.look = drop.look;
         let pane = &mut self.panes[p];
         let t = t.min(pane.tabs.len());
         pane.tabs.insert(t, tab);

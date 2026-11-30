@@ -818,6 +818,11 @@ fn run_modal(hwnd: HWND, modal: Modal) {
                 with_app(|a| a.thumbs.set_custom(path, Some(img)));
             }
         }
+        Modal::PickTabColor { initial } => {
+            if let Some(hex) = crate::themeedit::pick_color(hwnd, &initial) {
+                with_app(|a| a.exec(&format!("tab.color --color={hex}")));
+            }
+        }
         Modal::PickBarBackground { item } => {
             if let Some(img) = crate::thumbs::image_dialog(hwnd) {
                 with_app(|a| a.set_bar_background(item, img));

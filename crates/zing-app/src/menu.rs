@@ -17,6 +17,8 @@ pub enum Action {
     BarMove(usize, isize),
     /// 命令列按鈕自己的背景圖片：true 選擇圖片、false 移除
     BarBackground(usize, bool),
+    /// 分頁的顏色：自訂…（選色對話框）
+    TabColorPick,
     /// 把命令加到命令列（「⋯」前面）
     BarAdd(String),
     /// 右鍵選單中程式自己的項目（`entry_menu_extras` 的 id, 對象）
@@ -49,11 +51,25 @@ pub struct MenuItem {
     pub cmd: Option<String>,
     /// 游標停住時的提示（名稱放不下的說明，例如腳本命令的標題）
     pub tip: Option<String>,
+    /// 色票（分頁的顏色）：畫在圖示的位置，選中的加上外框
+    pub swatch: Option<zing_core::theme::Color>,
 }
 
 impl MenuItem {
     pub fn new(label: impl Into<String>, action: Action) -> Self {
-        MenuItem { label: label.into(), key: None, action, enabled: true, checked: false, icon: None, sub: Vec::new(), separator: false, cmd: None, tip: None }
+        MenuItem {
+            label: label.into(),
+            key: None,
+            action,
+            enabled: true,
+            checked: false,
+            icon: None,
+            sub: Vec::new(),
+            separator: false,
+            cmd: None,
+            tip: None,
+            swatch: None,
+        }
     }
 
     pub fn separator() -> Self {
@@ -247,6 +263,7 @@ impl App {
             Action::BarMove(i, d) => self.cmdbar_move(i, d),
             Action::BarBackground(i, true) => self.modal = Some(crate::app::Modal::PickBarBackground { item: i }),
             Action::BarBackground(i, false) => self.set_bar_background(i, String::new()),
+            Action::TabColorPick => self.pick_tab_color(),
             Action::BarAdd(cmd) => self.cmdbar_add(&cmd),
             Action::Extra(id, target) => self.on_compact_extra(id, target),
             Action::ShellMenu => self.show_full_context_menu(),
@@ -401,7 +418,14 @@ impl App {
                 }
                 let col = if it.enabled { c.text } else { c.text_secondary.with_alpha(120) };
                 let icon_r = Rect::new(ir.l + 4.0, ir.t, ir.l + 28.0, ir.b);
-                if it.checked {
+                if let Some(sw) = it.swatch {
+                    let cy = (ir.t + ir.b) / 2.0;
+                    let dot = Rect::new(icon_r.l + 4.0, cy - 7.0, icon_r.l + 18.0, cy + 7.0);
+                    g.fill_round(dot, 7.0, sw);
+                    if it.checked {
+                        g.stroke_round(dot.inset(-2.5, -2.5), 9.5, c.accent, 1.5);
+                    }
+                } else if it.checked {
                     g.text("✓", Font::Text, Rect::new(icon_r.l + 4.0, ir.t, icon_r.r, ir.b), c.accent);
                 } else if let Some(gl) = it.icon {
                     g.text(gl, Font::GlyphSmall, Rect::new(icon_r.l + 2.0, ir.t, icon_r.r, ir.b), col);

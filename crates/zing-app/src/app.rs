@@ -121,6 +121,7 @@ struct ClosedTab {
     path: String,
     back: Vec<String>,
     forward: Vec<String>,
+    look: settings::TabLook,
 }
 
 const CLOSED_TABS_MAX: usize = 20;
@@ -145,6 +146,8 @@ pub enum Modal {
     PickBarIcon { item: usize },
     /// 命令列按鈕自己的背景圖片
     PickBarBackground { item: usize },
+    /// 分頁的顏色：自訂…（初始值 #rrggbb）
+    PickTabColor { initial: String },
 }
 
 /// 輸入框（`ask`）的答案交給誰
@@ -481,7 +484,15 @@ impl App {
             zing_core::startup::initial(c.startup, &c.start_tabs, &session, app.session.active_pane, &home, open.as_deref())
         };
         for (pi, pane) in start.into_iter().enumerate() {
-            let tabs: Vec<Tab> = pane.tabs.into_iter().map(|p| app.new_tab(p)).collect();
+            let mut tabs: Vec<Tab> = pane.tabs.into_iter().map(|p| app.new_tab(p)).collect();
+            // 還原工作階段時帶回自訂的外觀（同一個位置、同一個資料夾的分頁才算）
+            if let Some(saved) = app.session.panes.get(pi) {
+                for (t, tab) in tabs.iter_mut().enumerate() {
+                    if saved.tabs.get(t) == Some(&tab.path) {
+                        tab.look = saved.look(t);
+                    }
+                }
+            }
             app.panes.push(Pane { tabs, active: pane.active });
             for t in 0..app.panes[pi].tabs.len() {
                 app.load(pi, t);
@@ -506,7 +517,7 @@ impl App {
             panes: self
                 .panes
                 .iter()
-                .map(|p| settings::PaneState { tabs: p.tabs.iter().map(|t| t.path.clone()).collect(), active: p.active })
+                .map(|p| settings::PaneState::of(p.tabs.iter().map(|t| (t.path.clone(), t.look.clone())), p.active))
                 .collect(),
             active_pane: self.active_pane,
             tree_visible: self.tree_visible,
@@ -1684,6 +1695,8 @@ impl App {
                 self.open_new_window(target);
             }
             Cmd::TabNewwindow => self.tab_to_new_window(p, self.panes[p].active, None),
+            Cmd::TabRename => self.tab_rename(inv.flag("name").or_else(|| inv.positional().next())),
+            Cmd::TabColor => self.tab_color(inv.flag("color").or_else(|| inv.positional().next()))?,
             Cmd::TabClose => self.close_tab(p, self.panes[p].active),
             Cmd::TabCloseothers | Cmd::TabCloseright => {
                 let active = self.panes[p].active;
@@ -1699,6 +1712,7 @@ impl App {
                     let mut tab = self.new_tab(c.path);
                     tab.back = c.back;
                     tab.forward = c.forward;
+                    tab.look = c.look;
                     let pane = &mut self.panes[p];
                     let t = c.index.min(pane.tabs.len());
                     pane.tabs.insert(t, tab);
@@ -2182,7 +2196,13 @@ impl App {
         if self.closed_tabs.len() >= CLOSED_TABS_MAX {
             self.closed_tabs.remove(0);
         }
-        self.closed_tabs.push(ClosedTab { index: t, path: std::mem::take(&mut tab.path), back: std::mem::take(&mut tab.back), forward: std::mem::take(&mut tab.forward) });
+        self.closed_tabs.push(ClosedTab {
+            index: t,
+            path: std::mem::take(&mut tab.path),
+            back: std::mem::take(&mut tab.back),
+            forward: std::mem::take(&mut tab.forward),
+            look: std::mem::take(&mut tab.look),
+        });
         self.sync_tree();
         self.invalidate();
     }

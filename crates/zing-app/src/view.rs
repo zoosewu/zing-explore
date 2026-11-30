@@ -887,6 +887,10 @@ impl App {
                 g.fill_round(r.inset(0.0, 2.0), radius, c.hover);
             }
             self.paint_skin(Skin::Tab, *r, radius);
+            // 自訂的顏色：底部一條色線
+            if let Some(col) = pane.tabs[t].look.color {
+                g.fill(Rect::new(r.l + radius.max(3.0), r.b - 3.0, r.r - radius.max(3.0), r.b), col);
+            }
             if self.drop_tab == Some((p, t)) {
                 g.stroke_round(r.inset(1.0, 3.0), radius, c.accent, 2.0);
             }

@@ -484,6 +484,13 @@ impl App {
                 self.active_pane = p;
                 self.exec("tab.new");
             }
+            // 雙擊分頁的文字：重新命名分頁
+            Hit::Tab(p, t) => {
+                self.active_pane = p;
+                self.panes[p].active = t;
+                self.sync_tree();
+                self.exec("tab.rename");
+            }
             Hit::ListEmpty(_) => self.go_up(),
             _ => self.on_lbutton_down(x, y),
         }
@@ -546,11 +553,35 @@ impl App {
     /// 分頁（`on_tab`）或分頁列空白處的右鍵選單
     fn open_tab_menu(&mut self, on_tab: bool, x: f32, y: f32) {
         let cmds: &[&str] = if on_tab {
-            &["tab.new", "", "tab.close", "tab.closeothers", "tab.closeright", "tab.reopen", "", "tab.moveleft", "tab.moveright", "tab.newwindow", "", "pane.split"]
+            &[
+                "tab.new",
+                "",
+                "tab.rename",
+                "tab.color",
+                "",
+                "tab.close",
+                "tab.closeothers",
+                "tab.closeright",
+                "tab.reopen",
+                "",
+                "tab.moveleft",
+                "tab.moveright",
+                "tab.newwindow",
+                "",
+                "pane.split",
+            ]
         } else {
             &["tab.new", "tab.reopen"]
         };
-        let items = cmds.iter().map(|c| if c.is_empty() { MenuItem::separator() } else { self.cmd_menu_item(c) }).collect();
+        let items = cmds
+            .iter()
+            .map(|c| match *c {
+                "" => MenuItem::separator(),
+                // 顏色直接展開成色票
+                "tab.color" => MenuItem { sub: self.tab_color_items(), ..self.cmd_menu_item(c) },
+                c => self.cmd_menu_item(c),
+            })
+            .collect();
         self.open_menu_at(items, x, y);
     }
 

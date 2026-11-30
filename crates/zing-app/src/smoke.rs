@@ -2095,6 +2095,82 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
             at(a, &d)
         }
     }));
+    // ------------------------------------------------ 分頁自訂的名稱與顏色（tabmeta.rs）
+    v.push(step(
+        "分頁：雙擊分頁文字開啟重新命名的輸入框，輸入後 Enter",
+        |c| {
+            let r = with_app(|a| a.layout.panes[a.active_pane].tabs[a.panes[a.active_pane].active]).unwrap_or_default();
+            double_click(c, Some(((r.l + r.r) / 2.0 - 20.0, (r.t + r.b) / 2.0)));
+            let open = with_app(|a| matches!(a.edit.as_ref().map(|e| &e.kind), Some(EditKind::TabRename { .. }))).unwrap_or(false);
+            c.notes.push(("tab_rename_open", open.to_string()));
+            edit_commit("工作區");
+        },
+        |c, a| {
+            expect("輸入框", c.note("tab_rename_open"), Some("true"))?;
+            expect("名稱", a.tab().title(), "工作區".to_string())
+        },
+    ));
+    v.push(step(
+        "分頁：換資料夾時保留名稱，tab.color 設定色線",
+        {
+            let dir_a = dir_a.clone();
+            move |_| {
+                exec(&format!("nav.goto \"{dir_a}\""));
+                exec("tab.color --color=#30a46c");
+            }
+        },
+        {
+            let dir_a = dir_a.clone();
+            move |_, a| {
+                at(a, &dir_a)?;
+                expect("名稱", a.tab().title(), "工作區".to_string())?;
+                expect("顏色", a.tab().look.color, Some(zing_core::theme::Color::rgb(0x30a46c)))?;
+                let s = a.session_snapshot();
+                let saved = &s.panes[a.active_pane];
+                expect("存進工作階段", saved.look(saved.active), a.tab().look.clone())
+            }
+        },
+    ));
+    v.push(step(
+        "分頁：右鍵選單的「分頁顏色」是色票（目前的打勾）",
+        |c| {
+            let r = with_app(|a| a.layout.panes[a.active_pane].tabs[a.panes[a.active_pane].active]).unwrap_or_default();
+            right_click(c, Some(((r.l + r.r) / 2.0, (r.t + r.b) / 2.0)));
+        },
+        |_, a| {
+            let m = a.menu.as_ref().ok_or("選單沒開")?;
+            let color = m.levels[0].items.iter().find(|i| i.label == "分頁顏色").ok_or("沒有「分頁顏色」")?;
+            expect("八色、分隔線、自訂、無", color.sub.len(), 11)?;
+            expect("綠色打勾", color.sub.iter().find(|i| i.checked).map(|i| i.label.as_str()), Some("綠"))?;
+            expect("有色塊", color.sub[0].swatch.is_some(), true)
+        },
+    ));
+    v.push(step("截圖：分頁的名稱與顏色", |_| {}, |c, _| screenshot(c, "39-分頁的名稱與顏色")));
+    v.push(step(
+        "分頁：關閉後重新開啟，名稱與顏色跟著回來；清空名稱與顏色",
+        |c| {
+            key(c, "", VK_ESCAPE);
+            with_app(|a| {
+                a.exec("tab.new");
+                a.exec("tab.prev");
+                a.exec("tab.close");
+                a.exec("tab.reopen");
+            });
+        },
+        |_, a| {
+            expect("名稱", a.tab().title(), "工作區".to_string())?;
+            expect("顏色", a.tab().look.color, Some(zing_core::theme::Color::rgb(0x30a46c)))?;
+            a.exec("tab.rename --name=\"\"");
+            a.exec("tab.color --color=none");
+            a.exec("tab.closeothers");
+            a.exec("nav.back");
+            expect("回到資料夾名稱", a.tab().look.is_default(), true)
+        },
+    ));
+    v.push(step("分頁：回到測試資料夾", |_| {}, {
+        let d = d.clone();
+        move |_, a| at(a, &d)
+    }));
     v.push(step("窗格：Ctrl+\\ 分割", |c| key(c, "c", VK_OEM_5), {
         let d = d.clone();
         move |_, a| {

@@ -102,6 +102,39 @@ pub struct WindowState {
 pub struct PaneState {
     pub tabs: Vec<String>,
     pub active: usize,
+    /// 每個分頁自訂的外觀（與 `tabs` 同順序）；都沒有自訂時不寫（舊版讀得懂）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<TabLook>,
+}
+
+impl PaneState {
+    /// 一個窗格的分頁：路徑與外觀；都沒有自訂外觀時不記 `looks`
+    pub fn of(tabs: impl IntoIterator<Item = (String, TabLook)>, active: usize) -> Self {
+        let (tabs, looks): (Vec<String>, Vec<TabLook>) = tabs.into_iter().unzip();
+        let looks = if looks.iter().all(TabLook::is_default) { Vec::new() } else { looks };
+        PaneState { tabs, active, looks }
+    }
+
+    /// 第 t 個分頁的外觀（沒有記錄是預設）
+    pub fn look(&self, t: usize) -> TabLook {
+        self.looks.get(t).cloned().unwrap_or_default()
+    }
+}
+
+/// 分頁自訂的外觀：名稱（換資料夾時保留，空字串是資料夾名稱）、底部色線的顏色
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabLook {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<zing_core::theme::Color>,
+}
+
+impl TabLook {
+    pub fn is_default(&self) -> bool {
+        *self == TabLook::default()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -257,4 +290,23 @@ pub fn ensure_user_config() -> std::io::Result<PathBuf> {
         std::fs::write(&p, zing_core::config::default_config_for(zing_core::i18n::lang()))?;
     }
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_looks_only_when_customized() {
+        let plain = PaneState::of([("C:/a".to_string(), TabLook::default())], 0);
+        assert!(plain.looks.is_empty(), "沒有自訂就不寫");
+        assert!(!toml::to_string(&plain).unwrap().contains("looks"));
+        let look = TabLook { title: "工作".into(), color: Some(zing_core::theme::Color::rgb(0x30a46c)) };
+        let p = PaneState::of([("C:/a".to_string(), TabLook::default()), ("C:/b".to_string(), look.clone())], 1);
+        let back: PaneState = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
+        assert_eq!((back.look(0), back.look(1), back.look(5)), (TabLook::default(), look, TabLook::default()));
+        // 舊版的工作階段（沒有 looks）照樣讀得懂
+        let old: PaneState = toml::from_str("tabs = ['C:/a']\nactive = 0\n").unwrap();
+        assert_eq!(old.look(0), TabLook::default());
+    }
 }

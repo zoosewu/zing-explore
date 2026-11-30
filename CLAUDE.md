@@ -169,6 +169,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   拖到視窗外（`tabmove.rs`）：游標下是另一個 zing 視窗就請它標示插入位置（`Msg::TabHover`），放開時交給它（`Msg::TabDrop`，
   經 Hub、不等待；目標已關閉時 Hub 改開新視窗）；沒有 zing 視窗就在那裡開新視窗（`tab.newwindow` 是對應的命令）。
   其他程式的視窗蓋在上面時，在自己的用戶區內拖曳仍是視窗內的拖曳（冒煙測試以 `tabmove::TEST_WINDOW_AT` 指定目標）。
+  分頁自訂的外觀（`Tab::look`：名稱、底部色線的顏色，tabmeta.rs；`tab.rename`、`tab.color`）跟著分頁走：存進
+  session.toml（`PaneState::looks`，沒有自訂時不寫）、`ClosedTab`、`TabDrop`；新增分頁的去處時一併帶著 `look`。
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。

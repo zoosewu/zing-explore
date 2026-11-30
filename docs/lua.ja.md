@@ -789,6 +789,26 @@ tab.reopen()
 tab.newwindow()
 ```
 
+### `tab.rename(opts?)`
+
+タブの名前を変更（タブに表示する名前だけ。フォルダーを移動しても保持）
+
+- `opts?`：{name?: string} name がないときはタブ上で直接入力。空文字列でフォルダー名に戻す
+
+```lua
+tab.rename{ name = "レポート" }
+```
+
+### `tab.color(opts?)`
+
+タブの色（タブ下部の線）
+
+- `opts?`：{color?: string} #rrggbb または none。color がないときは色の選択メニューを開く
+
+```lua
+tab.color{ color = "#30a46c" }
+```
+
 ### `window.new(opts?)`
 
 新しいウィンドウを開く（既定は現在のフォルダー）

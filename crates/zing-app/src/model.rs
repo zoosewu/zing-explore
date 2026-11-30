@@ -69,6 +69,8 @@ pub struct Tab {
     shown: bool,
     /// 資料夾背景（`.background.*`）：（完整路徑, 修改時間）；列舉結果改變時更新（壓縮檔裡不找）
     pub background: Option<(String, u64)>,
+    /// 自訂的名稱與顏色（tabmeta.rs）
+    pub look: crate::settings::TabLook,
 }
 
 /// 列舉完成後要選取的項目
@@ -142,10 +144,15 @@ impl Tab {
             refresh_due: false,
             shown: false,
             background: None,
+            look: Default::default(),
         }
     }
 
+    /// 分頁上的名稱：自訂的名稱，沒有就是資料夾的名稱
     pub fn title(&self) -> String {
+        if !self.look.title.is_empty() {
+            return self.look.title.clone();
+        }
         if self.path.is_empty() { tr!("此電腦").into() } else { path::file_name(&self.path).to_string() }
     }
 

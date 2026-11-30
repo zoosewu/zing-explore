@@ -789,6 +789,26 @@ tab.reopen()
 tab.newwindow()
 ```
 
+### `tab.rename(opts?)`
+
+重新命名分頁（只改分頁上的名稱，換資料夾時保留）
+
+- `opts?`：{name?: string} 沒有 name 時在分頁上直接輸入；空字串還原成資料夾名稱
+
+```lua
+tab.rename{ name = "報告" }
+```
+
+### `tab.color(opts?)`
+
+分頁的顏色（分頁底部的色線）
+
+- `opts?`：{color?: string} #rrggbb 或 none；沒有 color 時開啟色票選單
+
+```lua
+tab.color{ color = "#30a46c" }
+```
+
 ### `window.new(opts?)`
 
 開新視窗（預設為目前資料夾）

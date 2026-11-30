@@ -169,7 +169,7 @@ impl App {
         });
         crate::hub::open_window(crate::hub::WindowInit {
             restore: Some(crate::settings::WindowSession {
-                panes: panes.into_iter().map(|p| crate::settings::PaneState { tabs: p.tabs, active: p.active }).collect(),
+                panes: panes.into_iter().map(|p| crate::settings::PaneState { tabs: p.tabs, active: p.active, ..Default::default() }).collect(),
                 active_pane,
                 ..Default::default()
             }),

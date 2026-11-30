@@ -789,6 +789,26 @@ Move the tab to a new window
 tab.newwindow()
 ```
 
+### `tab.rename(opts?)`
+
+Rename the tab (only the name on the tab; kept when changing folders)
+
+- `opts?`: {name?: string} without name, edit it directly on the tab; an empty string restores the folder name
+
+```lua
+tab.rename{ name = "Reports" }
+```
+
+### `tab.color(opts?)`
+
+Tab color (a line at the bottom of the tab)
+
+- `opts?`: {color?: string} #rrggbb or none; without color, opens the color menu
+
+```lua
+tab.color{ color = "#30a46c" }
+```
+
 ### `window.new(opts?)`
 
 Open a new window (the current folder by default)

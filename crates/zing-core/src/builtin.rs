@@ -129,6 +129,18 @@ builtins! {
     TabCloseright, TABS, Some("tab") => spec("tab.closeright", &[], tr_key!("關閉右側的分頁"), "tab.closeright()");
     TabReopen, TABS, Some("tab") => spec("tab.reopen", &[], tr_key!("重新開啟最近關閉的分頁"), "tab.reopen()");
     TabNewwindow, TABS, Some("tab") => spec("tab.newwindow", &[], tr_key!("把分頁移到新視窗"), "tab.newwindow()");
+    TabRename, TABS, None => spec(
+        "tab.rename",
+        &[tr_key!("opts? {name?: string} 沒有 name 時在分頁上直接輸入；空字串還原成資料夾名稱")],
+        tr_key!("重新命名分頁（只改分頁上的名稱，換資料夾時保留）"),
+        tr_key!("tab.rename{ name = \"報告\" }"),
+    );
+    TabColor, TABS, None => spec(
+        "tab.color",
+        &[tr_key!("opts? {color?: string} #rrggbb 或 none；沒有 color 時開啟色票選單")],
+        tr_key!("分頁的顏色（分頁底部的色線）"),
+        "tab.color{ color = \"#30a46c\" }",
+    );
     WindowNew, TABS, None => spec("window.new", &["opts? {path?: string}"], tr_key!("開新視窗（預設為目前資料夾）"), "window.new{ path = \"C:\\\\\" }");
     TabMoveleft, TABS, Some("tab") => spec("tab.moveleft", &[], tr_key!("分頁往左移"), "tab.moveleft()");
     TabMoveright, TABS, Some("tab") => spec("tab.moveright", &[], tr_key!("分頁往右移"), "tab.moveright()");
@@ -281,6 +293,8 @@ pub const PRESETS: &[Preset] = &[
     titled("tab.new", tr_key!("新增分頁")),
     titled("window.new", tr_key!("新增視窗")),
     titled("tab.newwindow", tr_key!("移到新視窗")),
+    titled("tab.rename", tr_key!("重新命名分頁")),
+    titled("tab.color", tr_key!("分頁顏色")),
     titled("tab.close", tr_key!("關閉分頁")),
     titled("tab.next", tr_key!("下一個分頁")),
     titled("tab.prev", tr_key!("上一個分頁")),

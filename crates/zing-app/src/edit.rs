@@ -34,6 +34,8 @@ pub enum EditKind {
     BarSearch,
     /// Lua 腳本的 ask()
     Ask,
+    /// 分頁自訂的名稱（tabmeta.rs）
+    TabRename { tab: TabId },
 }
 
 pub struct Edit {
@@ -76,7 +78,8 @@ impl EditKind {
             | EditKind::BarLabel { .. }
             | EditKind::BarCustom
             | EditKind::KeysSearch
-            | EditKind::BarSearch => 0,
+            | EditKind::BarSearch
+            | EditKind::TabRename { .. } => 0,
         }
     }
 
@@ -91,7 +94,12 @@ impl EditKind {
             | EditKind::BarCustom
             | EditKind::BarSearch
             | EditKind::KeysSearch => true,
-            EditKind::Rename { .. } | EditKind::TreeRename { .. } | EditKind::Address | EditKind::Palette | EditKind::Ask => false,
+            EditKind::Rename { .. }
+            | EditKind::TreeRename { .. }
+            | EditKind::Address
+            | EditKind::Palette
+            | EditKind::Ask
+            | EditKind::TabRename { .. } => false,
         }
     }
 }
@@ -112,7 +120,8 @@ impl App {
             | EditKind::Pref { .. }
             | EditKind::BarLabel { .. }
             | EditKind::BarCustom
-            | EditKind::Ask => {}
+            | EditKind::Ask
+            | EditKind::TabRename { .. } => {}
         }
     }
 
@@ -178,6 +187,7 @@ impl App {
                 EditKind::Pref { field } => self.set_pref(field, text.trim().to_string()),
                 EditKind::BarLabel { item } => self.commit_bar_label(item, &text),
                 EditKind::BarCustom => self.commit_bar_custom(&text),
+                EditKind::TabRename { tab } => self.commit_tab_rename(tab, &text),
                 EditKind::KeysSearch | EditKind::BarSearch => {}
                 // 在函式開頭已處理
                 EditKind::Palette | EditKind::Ask => {}

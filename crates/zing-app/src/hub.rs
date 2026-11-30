@@ -230,7 +230,7 @@ impl Hub {
                 (Some((_, n)), msg) => n.send(msg),
                 (None, Msg::TabDrop(drop)) => self.spawn(WindowInit {
                     restore: Some(WindowSession {
-                        panes: vec![crate::settings::PaneState { tabs: vec![drop.path], active: 0 }],
+                        panes: vec![crate::settings::PaneState::of([(drop.path, drop.look)], 0)],
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -464,7 +464,7 @@ mod tests {
     use crate::settings::PaneState;
 
     fn win(tab: &str) -> WindowSession {
-        WindowSession { panes: vec![PaneState { tabs: vec![tab.into()], active: 0 }], ..Default::default() }
+        WindowSession { panes: vec![PaneState { tabs: vec![tab.into()], ..Default::default() }], ..Default::default() }
     }
 
     fn win_session(tab: &str) -> Session {
