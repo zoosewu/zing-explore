@@ -229,10 +229,7 @@ impl Hub {
             HubMsg::ToHwnd(h, msg) => match (self.notifiers.iter().find(|(_, n)| n.hwnd() == h), *msg) {
                 (Some((_, n)), msg) => n.send(msg),
                 (None, Msg::TabDrop(drop)) => self.spawn(WindowInit {
-                    restore: Some(WindowSession {
-                        panes: vec![crate::settings::PaneState::of([(drop.path, drop.look)], 0)],
-                        ..Default::default()
-                    }),
+                    restore: Some(WindowSession { panes: vec![drop.pane_state()], ..Default::default() }),
                     ..Default::default()
                 }),
                 (None, _) => {}

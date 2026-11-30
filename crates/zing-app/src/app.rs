@@ -96,6 +96,8 @@ pub enum Press {
     /// 分頁：按下的分頁目前在哪裡（拖曳時跟著移動）；`moved` 表示已開始拖曳；
     /// `out`：游標在視窗外時的螢幕座標（放開時移到其他視窗或新視窗，tabmove.rs）
     Tab { pane: usize, tab: usize, x: f32, y: f32, moved: bool, out: Option<(i32, i32)> },
+    /// 分頁群組的標籤：放開時沒有拖曳就收合／展開，拖曳時整組移動
+    Group { pane: usize, id: u32, x: f32, y: f32, moved: bool, out: Option<(i32, i32)> },
     /// 命令列的按鈕（`config.cmdbar` 的索引）：放開時沒有拖曳才執行，拖曳時調整順序
     BarButton { item: usize, x: f32, moved: bool },
     /// 樹狀列的我的最愛：按下的是 `favorites` 的第幾個（拖曳時跟著移動）、哪個節點（放開時沒有拖曳才開啟）
@@ -146,8 +148,8 @@ pub enum Modal {
     PickBarIcon { item: usize },
     /// 命令列按鈕自己的背景圖片
     PickBarBackground { item: usize },
-    /// 分頁的顏色：自訂…（初始值 #rrggbb）
-    PickTabColor { initial: String },
+    /// 分頁、群組的顏色：自訂…（初始值 #rrggbb；選好後執行 `cmd --color=#rrggbb`）
+    PickTabColor { initial: String, cmd: String },
 }
 
 /// 輸入框（`ask`）的答案交給誰
@@ -301,6 +303,8 @@ pub struct App {
     pub tab_insert: Option<(usize, usize)>,
     /// 拖曳分頁經過的另一個視窗（離開時請它拿掉標示）
     pub tab_hover_target: Option<isize>,
+    /// 下一個分頁群組的編號（這個視窗裡不重複，tabmeta.rs）
+    pub next_group_id: u32,
     /// 已經算進「開始關閉」（`hub::begin_close`）
     closing: bool,
 }
@@ -458,6 +462,7 @@ impl App {
             theme_from_hub: None,
             tab_insert: None,
             tab_hover_target: None,
+            next_group_id: 1,
             closing: false,
         };
 
@@ -493,14 +498,20 @@ impl App {
                     }
                 }
             }
-            app.panes.push(Pane { tabs, active: pane.active });
+            let mut pane = Pane::new(tabs, pane.active);
+            if let Some(saved) = app.session.panes.get(pi) {
+                pane.groups = saved.groups.clone();
+            }
+            app.next_group_id = app.next_group_id.max(pane.groups.iter().map(|g| g.id + 1).max().unwrap_or(0));
+            app.panes.push(pane);
+            app.regroup(pi);
             for t in 0..app.panes[pi].tabs.len() {
                 app.load(pi, t);
             }
         }
         if app.panes.is_empty() {
             let t = app.new_tab(String::new());
-            app.panes.push(Pane { tabs: vec![t], active: 0 });
+            app.panes.push(Pane::new(vec![t], 0));
             app.load(0, 0);
         }
         app.active_pane = active_pane.min(app.panes.len() - 1);
@@ -517,7 +528,7 @@ impl App {
             panes: self
                 .panes
                 .iter()
-                .map(|p| settings::PaneState::of(p.tabs.iter().map(|t| (t.path.clone(), t.look.clone())), p.active))
+                .map(|p| settings::PaneState { groups: p.groups.clone(), ..settings::PaneState::of(p.tabs.iter().map(|t| (t.path.clone(), t.look.clone())), p.active) })
                 .collect(),
             active_pane: self.active_pane,
             tree_visible: self.tree_visible,
@@ -1694,9 +1705,17 @@ impl App {
                 let target = inv.flag("path").map(String::from).unwrap_or_else(|| self.tab().path.clone());
                 self.open_new_window(target);
             }
-            Cmd::TabNewwindow => self.tab_to_new_window(p, self.panes[p].active, None),
+            Cmd::TabNewwindow => self.tab_to_new_window(p, crate::tabmove::Moving::Tab(self.panes[p].active), None),
             Cmd::TabRename => self.tab_rename(inv.flag("name").or_else(|| inv.positional().next())),
             Cmd::TabColor => self.tab_color(inv.flag("color").or_else(|| inv.positional().next()))?,
+            Cmd::TabGroup => self.tab_group(inv.flag("id").or_else(|| inv.positional().next()))?,
+            Cmd::TabUngroup => self.tab_ungroup()?,
+            Cmd::GroupRename => self.group_rename(inv.flag("id"), inv.flag("name"))?,
+            Cmd::GroupColor => self.group_color(inv.flag("id"), inv.flag("color"))?,
+            Cmd::GroupToggle => self.group_toggle(inv.flag("id"))?,
+            Cmd::GroupClose => self.group_close(inv.flag("id"))?,
+            Cmd::GroupUngroup => self.group_ungroup(inv.flag("id"))?,
+            Cmd::GroupNewwindow => self.group_new_window(inv.flag("id"))?,
             Cmd::TabClose => self.close_tab(p, self.panes[p].active),
             Cmd::TabCloseothers | Cmd::TabCloseright => {
                 let active = self.panes[p].active;
@@ -1717,6 +1736,7 @@ impl App {
                     let t = c.index.min(pane.tabs.len());
                     pane.tabs.insert(t, tab);
                     pane.active = t;
+                    self.settle_tab(p, t);
                     self.load(p, t);
                     self.sync_tree();
                 }
@@ -1737,7 +1757,7 @@ impl App {
             Cmd::PaneSplit => {
                 let target = self.tab().path.clone();
                 let tab = self.new_tab(target);
-                self.panes.insert(p + 1, Pane { tabs: vec![tab], active: 0 });
+                self.panes.insert(p + 1, Pane::new(vec![tab], 0));
                 self.load(p + 1, 0);
                 self.active_pane = p + 1;
             }
@@ -2171,6 +2191,7 @@ impl App {
         pane.tabs.insert(pane.active + 1, tab);
         pane.active += 1;
         let t = pane.active;
+        self.settle_tab(p, t);
         self.load(p, t);
         self.sync_tree();
     }
@@ -2203,6 +2224,7 @@ impl App {
             forward: std::mem::take(&mut tab.forward),
             look: std::mem::take(&mut tab.look),
         });
+        self.regroup(p);
         self.sync_tree();
         self.invalidate();
     }
@@ -2258,6 +2280,11 @@ impl App {
         pane.tabs.insert(to_t, tab);
         pane.active = to_t;
         self.active_pane = to_p;
+        // 插在群組中間就加入、拖出群組就離開；移到別的窗格時原本的群組由 regroup 整理
+        self.settle_tab(to_p, to_t);
+        if to_p != p && p < self.panes.len() {
+            self.regroup(p);
+        }
         self.sync_tree();
         self.invalidate();
         (to_p, to_t)

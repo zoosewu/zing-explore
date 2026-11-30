@@ -34,8 +34,11 @@ pub const COLUMN_KEYS: [SortKey; 4] = [SortKey::Name, SortKey::Modified, SortKey
 pub struct PaneLayout {
     pub area: Rect,
     pub strip: Rect,
+    /// 每個分頁的位置；收合的群組裡看不到的分頁寬度是 0（索引與 `Pane::tabs` 相同）
     pub tabs: Vec<Rect>,
     pub tab_close: Vec<Rect>,
+    /// 群組的標籤：（群組編號, 位置），在群組的第一個分頁前面
+    pub labels: Vec<(u32, Rect)>,
     pub tab_new: Rect,
     pub header: Rect,
     /// 各欄的左右邊界：名稱、修改日期、類型、大小
@@ -168,6 +171,8 @@ pub enum Hit {
     SettingsButton(usize),
     SettingsPanel,
     Tab(usize, usize),
+    /// 分頁群組的標籤：（窗格, 群組編號）
+    GroupLabel(usize, u32),
     TabClose(usize, usize),
     TabNew(usize),
     TabStrip(usize),
@@ -403,23 +408,40 @@ impl App {
         let m = &self.theme.metrics;
         let strip = Rect::new(area.l, area.t, area.r, area.t + m.tab_height);
         let mut pl = PaneLayout { area, strip, ..Default::default() };
-        let avail = strip.w() - 36.0;
+        // 群組：第一個分頁前面放標籤，收合的群組裡看不到的分頁寬度是 0
+        let groups = pane.tab_groups();
+        let hidden = zing_core::tabgroup::hidden(&groups, &pane.groups, pane.active);
+        let label_w = |id: u32| {
+            let g = pane.groups.iter().find(|g| g.id == id);
+            let name = g.map_or("", |g| g.name.as_str());
+            if name.is_empty() { 18.0 } else { (self.gfx.measure(name, Font::Small) + 18.0).min(160.0) }
+        };
+        let labels_w: f32 = pane.groups.iter().map(|g| label_w(g.id) + 4.0).sum();
+        let avail = strip.w() - 36.0 - labels_w;
         let mut widths: Vec<f32> = pane
             .tabs
             .iter()
-            .map(|t| (self.gfx.measure(&t.title(), Font::Text) + 52.0).clamp(90.0, 220.0))
+            .zip(&hidden)
+            .map(|(t, &h)| if h { 0.0 } else { (self.gfx.measure(&t.title(), Font::Text) + 52.0).clamp(90.0, 220.0) })
             .collect();
         let sum: f32 = widths.iter().sum();
         if sum > avail && sum > 0.0 {
             let k = avail / sum;
-            widths.iter_mut().for_each(|w| *w = (*w * k).max(48.0));
+            widths.iter_mut().filter(|w| **w > 0.0).for_each(|w| *w = (*w * k).max(48.0));
         }
         let mut x = strip.l + 4.0;
-        for w in widths {
+        for (t, w) in widths.into_iter().enumerate() {
+            if let Some(id) = groups[t].filter(|id| t == 0 || groups[t - 1] != Some(*id)) {
+                let lw = label_w(id);
+                pl.labels.push((id, Rect::new(x, strip.t + 7.0, x + lw, strip.b - 4.0)));
+                x += lw + 4.0;
+            }
             let r = Rect::new(x, strip.t + 4.0, x + w, strip.b);
-            pl.tab_close.push(Rect::new(r.r - 26.0, r.t + 5.0, r.r - 6.0, r.b - 5.0));
+            pl.tab_close.push(if w > 0.0 { Rect::new(r.r - 26.0, r.t + 5.0, r.r - 6.0, r.b - 5.0) } else { r });
             pl.tabs.push(r);
-            x += w + 2.0;
+            if w > 0.0 {
+                x += w + 2.0;
+            }
         }
         pl.tab_new = Rect::new(x + 2.0, strip.t + 6.0, x + 30.0, strip.b - 2.0);
 
@@ -548,8 +570,11 @@ impl App {
                 continue;
             }
             if pl.strip.contains(x, y) {
+                if let Some(&(id, _)) = pl.labels.iter().find(|(_, r)| r.contains(x, y)) {
+                    return Hit::GroupLabel(p, id);
+                }
                 for (t, r) in pl.tabs.iter().enumerate() {
-                    if r.contains(x, y) {
+                    if r.w() > 0.0 && r.contains(x, y) {
                         if pl.tab_close[t].contains(x, y) && self.panes[p].tabs.len() > 1 {
                             return Hit::TabClose(p, t);
                         }
@@ -873,7 +898,29 @@ impl App {
 
         // 分頁列
         g.fill(pl.strip, c.surface);
+        for &(id, r) in &pl.labels {
+            let Some(gr) = pane.groups.iter().find(|g| g.id == id) else { continue };
+            let col = gr.color.unwrap_or(c.text_secondary);
+            g.fill_round(r, (r.h() / 2.0).min(6.0), col);
+            if self.hover == Hit::GroupLabel(p, id) {
+                g.stroke_round(r, (r.h() / 2.0).min(6.0), c.text, 1.0);
+            }
+            let n = pane.tabs.iter().filter(|t| t.look.group == Some(id)).count();
+            let text = match (gr.name.is_empty(), gr.collapsed) {
+                (true, false) => String::new(),
+                (true, true) => n.to_string(),
+                (false, false) => gr.name.clone(),
+                (false, true) => format!("{} {n}", gr.name),
+            };
+            if !text.is_empty() {
+                let w = g.measure(&text, Font::Small);
+                g.text(&text, Font::Small, Rect::new(r.l + ((r.w() - w) / 2.0).max(4.0), r.t, r.r - 2.0, r.b), crate::themepanel::contrast(col));
+            }
+        }
         for (t, r) in pl.tabs.iter().enumerate() {
+            if r.w() <= 0.0 {
+                continue;
+            }
             let active = t == pane.active;
             if active {
                 g.fill_round(Rect::new(r.l, r.t, r.r, r.b + radius), radius, c.background);
@@ -887,8 +934,9 @@ impl App {
                 g.fill_round(r.inset(0.0, 2.0), radius, c.hover);
             }
             self.paint_skin(Skin::Tab, *r, radius);
-            // 自訂的顏色：底部一條色線
-            if let Some(col) = pane.tabs[t].look.color {
+            // 自訂的顏色：底部一條色線（分頁自己的顏色優先於群組的顏色）
+            let group_color = pane.tabs[t].look.group.and_then(|id| pane.groups.iter().find(|g| g.id == id)).and_then(|g| g.color);
+            if let Some(col) = pane.tabs[t].look.color.or(group_color) {
                 g.fill(Rect::new(r.l + radius.max(3.0), r.b - 3.0, r.r - radius.max(3.0), r.b), col);
             }
             if self.drop_tab == Some((p, t)) {

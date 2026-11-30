@@ -799,6 +799,84 @@ tab.newwindow()
 tab.rename{ name = "レポート" }
 ```
 
+### `tab.group(opts?)`
+
+アクティブなタブをグループに追加
+
+- `opts?`：{id?: integer} 参加するグループ（同じペイン）。id がないときはアクティブなタブで新しいグループを作る
+
+```lua
+tab.group()
+```
+
+### `tab.ungroup()`
+
+アクティブなタブをグループから外す
+
+```lua
+tab.ungroup()
+```
+
+### `group.rename(opts?)`
+
+タブグループの名前を変更
+
+- `opts?`：{id?: integer, name?: string} name がないときはラベル上で直接入力
+
+```lua
+group.rename{ name = "プロジェクト" }
+```
+
+### `group.color(opts?)`
+
+タブグループの色（ラベルとタブ下部の線）
+
+- `opts?`：{id?: integer, color?: string} #rrggbb または none。color がないときは色の選択メニューを開く
+
+```lua
+group.color{ color = "#0090ff" }
+```
+
+### `group.toggle(opts?)`
+
+タブグループを折りたたむ／展開する
+
+- `opts?`：{id?: integer} グループの番号。既定はアクティブなタブのグループ
+
+```lua
+group.toggle()
+```
+
+### `group.close(opts?)`
+
+グループ内のタブをすべて閉じる
+
+- `opts?`：{id?: integer} グループの番号。既定はアクティブなタブのグループ
+
+```lua
+group.close()
+```
+
+### `group.ungroup(opts?)`
+
+タブのグループを解除（タブは残る）
+
+- `opts?`：{id?: integer} グループの番号。既定はアクティブなタブのグループ
+
+```lua
+group.ungroup()
+```
+
+### `group.newwindow(opts?)`
+
+タブグループ全体を新しいウィンドウへ移動
+
+- `opts?`：{id?: integer} グループの番号。既定はアクティブなタブのグループ
+
+```lua
+group.newwindow()
+```
+
 ### `tab.color(opts?)`
 
 タブの色（タブ下部の線）

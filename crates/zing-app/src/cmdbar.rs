@@ -138,6 +138,9 @@ impl App {
             "nav.up" if in_pc => Some(tr!("已在最上層")),
             "folder.compare" => self.compare_disabled(),
             "folder.setbackground" => self.background_to_set(None).err(),
+            "tab.ungroup" | "group.rename" | "group.color" | "group.toggle" | "group.close" | "group.ungroup" | "group.newwindow" => {
+                self.group_target(None).err()
+            }
             "folder.clearbackground" => self.background_to_clear().err(),
             "terminal.cd" if in_pc || zing_core::archive::is_inside(&tab.path) => Some(tr!("這個位置不是資料夾")),
             "terminal.copy" if self.terminal.as_ref().and_then(|t| t.selected_text()).is_none() => Some(tr!("請先在終端機中選取文字")),

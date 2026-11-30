@@ -17,8 +17,8 @@ pub enum Action {
     BarMove(usize, isize),
     /// 命令列按鈕自己的背景圖片：true 選擇圖片、false 移除
     BarBackground(usize, bool),
-    /// 分頁的顏色：自訂…（選色對話框）
-    TabColorPick,
+    /// 色票選單的「自訂…」：選色對話框，選好後執行（命令, 目前的顏色）`命令 --color=#rrggbb`
+    ColorPick(String, Option<zing_core::theme::Color>),
     /// 把命令加到命令列（「⋯」前面）
     BarAdd(String),
     /// 右鍵選單中程式自己的項目（`entry_menu_extras` 的 id, 對象）
@@ -263,7 +263,7 @@ impl App {
             Action::BarMove(i, d) => self.cmdbar_move(i, d),
             Action::BarBackground(i, true) => self.modal = Some(crate::app::Modal::PickBarBackground { item: i }),
             Action::BarBackground(i, false) => self.set_bar_background(i, String::new()),
-            Action::TabColorPick => self.pick_tab_color(),
+            Action::ColorPick(cmd, cur) => self.pick_color_for(cmd, cur),
             Action::BarAdd(cmd) => self.cmdbar_add(&cmd),
             Action::Extra(id, target) => self.on_compact_extra(id, target),
             Action::ShellMenu => self.show_full_context_menu(),

@@ -569,9 +569,20 @@ impl Drop for Tab {
 pub struct Pane {
     pub tabs: Vec<Tab>,
     pub active: usize,
+    /// 分頁群組（tabmeta.rs；分頁所屬的群組是 `Tab::look.group`，同一個群組的分頁相鄰）
+    pub groups: Vec<zing_core::tabgroup::Group>,
 }
 
 impl Pane {
+    pub fn new(tabs: Vec<Tab>, active: usize) -> Self {
+        Pane { tabs, active, groups: Vec::new() }
+    }
+
+    /// 每個分頁所屬的群組（依分頁順序；`zing_core::tabgroup` 的規則用）
+    pub fn tab_groups(&self) -> Vec<Option<u32>> {
+        self.tabs.iter().map(|t| t.look.group).collect()
+    }
+
     pub fn tab(&self) -> &Tab {
         &self.tabs[self.active]
     }

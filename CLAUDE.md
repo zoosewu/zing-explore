@@ -171,6 +171,11 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   其他程式的視窗蓋在上面時，在自己的用戶區內拖曳仍是視窗內的拖曳（冒煙測試以 `tabmove::TEST_WINDOW_AT` 指定目標）。
   分頁自訂的外觀（`Tab::look`：名稱、底部色線的顏色，tabmeta.rs；`tab.rename`、`tab.color`）跟著分頁走：存進
   session.toml（`PaneState::looks`，沒有自訂時不寫）、`ClosedTab`、`TabDrop`；新增分頁的去處時一併帶著 `look`。
+  分頁群組（`Pane::groups`，分頁所屬的群組是 `look.group`，排列規則在 `zing_core::tabgroup`、可單元測試）：同一個群組的
+  分頁一定相鄰；分頁插入或移動後一律經 `App::settle_tab`（插在群組中間就加入、拖出就離開），移走或關閉後經 `App::regroup`
+  拿掉沒有分頁的群組——新增插入分頁的地方時同步呼叫。收合的群組裡只有使用中的分頁看得到（版面中其他分頁寬度是 0，
+  命中與繪製都略過）。整組移動（拖曳標籤、`group.newwindow`、拖到別的視窗）經 `tabmove::Moving::Group`，`TabDrop` 帶著
+  多個分頁與群組，接手的視窗給群組新的編號（`App::new_group_id`，視窗內不重複）。
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。

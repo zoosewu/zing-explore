@@ -2171,6 +2171,103 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         let d = d.clone();
         move |_, a| at(a, &d)
     }));
+    // ------------------------------------------------ 分頁群組（tabmeta.rs、zing_core::tabgroup）
+    fn groups_of(a: &App) -> Vec<Option<u32>> {
+        a.panes[a.active_pane].tab_groups()
+    }
+    v.push(step(
+        "分頁群組：建立群組（tab.group），新分頁插在群組中間就加入",
+        |_| {
+            with_app(|a| {
+                a.exec("tab.new");
+                a.exec("tab.new");
+                a.exec("tab.new");
+                // 第二個分頁建立群組，第三個加入
+                a.panes[a.active_pane].active = 1;
+                a.exec("tab.group");
+                let id = a.tab().look.group.unwrap_or(0);
+                a.panes[a.active_pane].active = 2;
+                a.exec(&format!("tab.group --id={id}"));
+                a.exec("group.rename --name=\"專案\"");
+                // 在群組中間（第二個分頁後面）開新分頁
+                a.panes[a.active_pane].active = 1;
+                a.exec("tab.new");
+            });
+        },
+        |_, a| {
+            let g = groups_of(a);
+            let id = g[1].ok_or("第二個分頁不在群組裡")?;
+            expect("群組", g, vec![None, Some(id), Some(id), Some(id), None])?;
+            let pane = &a.panes[a.active_pane];
+            expect("名稱", pane.groups[0].name.as_str(), "專案")?;
+            expect("標籤", a.layout.panes[a.active_pane].labels.iter().map(|l| l.0).collect::<Vec<_>>(), vec![id])
+        },
+    ));
+    v.push(step("截圖：分頁群組", |_| {}, |c, _| screenshot(c, "40-分頁群組")));
+    v.push(step(
+        "分頁群組：點標籤收合（使用中的分頁在群組裡就切到群組外），再點展開",
+        |c| {
+            let (id, r) = with_app(|a| a.layout.panes[a.active_pane].labels[0]).unwrap_or_default();
+            click(c, "", Some(((r.l + r.r) / 2.0, (r.t + r.b) / 2.0)));
+            let collapsed = with_app(|a| {
+                let pane = &a.panes[a.active_pane];
+                let hidden = a.compute_layout().panes[a.active_pane].tabs.iter().filter(|r| r.w() <= 0.0).count();
+                (pane.groups.iter().any(|g| g.id == id && g.collapsed), pane.tabs[pane.active].look.group, hidden)
+            });
+            c.notes.push(("group_collapsed", format!("{collapsed:?}")));
+        },
+        |c, _| expect("收合、切到群組外、三個分頁看不到", c.note("group_collapsed"), Some("Some((true, None, 3))")),
+    ));
+    v.push(step(
+        "分頁群組：展開，把群組外的分頁拖進群組中間就加入，拖出就離開",
+        |_| {
+            with_app(|a| {
+                let id = a.panes[a.active_pane].groups[0].id;
+                a.exec(&format!("group.toggle --id={id}"));
+                let p = a.active_pane;
+                let last = a.panes[p].tabs.len() - 1;
+                a.move_tab(p, last, p, 2);
+            });
+        },
+        |_, a| {
+            let g = groups_of(a);
+            let id = g[1].ok_or("沒有群組")?;
+            expect("加入", g.clone(), vec![None, Some(id), Some(id), Some(id), Some(id)])?;
+            expect("展開", a.panes[a.active_pane].groups[0].collapsed, false)
+        },
+    ));
+    v.push(step(
+        "分頁群組：工作階段記著群組；從群組移除、取消群組",
+        |_| {
+            with_app(|a| {
+                let p = a.active_pane;
+                a.move_tab(p, 2, p, 0);
+            });
+        },
+        |_, a| {
+            let g = groups_of(a);
+            expect("拖出就離開", g[0], None)?;
+            let s = a.session_snapshot();
+            let saved = &s.panes[a.active_pane];
+            expect("工作階段的群組", saved.groups.len(), 1)?;
+            expect("分頁記著群組", (0..saved.tabs.len()).filter(|&t| saved.look(t).group.is_some()).count(), 3)?;
+            a.panes[a.active_pane].active = 2;
+            a.exec("tab.ungroup");
+            expect("從群組移除", groups_of(a).iter().filter(|g| g.is_some()).count(), 2)?;
+            a.exec(&format!("group.ungroup --id={}", a.panes[a.active_pane].groups[0].id));
+            expect("取消群組", (a.panes[a.active_pane].groups.len(), groups_of(a).iter().all(|g| g.is_none())), (0, true))?;
+            expect("沒有群組時不能用", a.cmd_disabled("group.toggle").is_some(), true)?;
+            a.exec("tab.closeothers");
+            Ok(())
+        },
+    ));
+    v.push(step("分頁群組：回到一個分頁", |_| {}, {
+        let d = d.clone();
+        move |_, a| {
+            expect("分頁數", a.panes[a.active_pane].tabs.len(), 1)?;
+            at(a, &d)
+        }
+    }));
     v.push(step("窗格：Ctrl+\\ 分割", |c| key(c, "c", VK_OEM_5), {
         let d = d.clone();
         move |_, a| {

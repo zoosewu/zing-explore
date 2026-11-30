@@ -11,15 +11,40 @@ use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassName
 
 use crate::app::App;
 
-/// 交給另一個視窗的分頁（只帶路徑與上一頁、下一頁；那個視窗重新列舉）
+/// 移動中的一個分頁（只帶路徑、上一頁、下一頁與外觀；接手的視窗重新列舉）
 #[derive(Debug)]
-pub struct TabDrop {
+pub struct MovedTab {
     pub path: String,
     pub back: Vec<String>,
     pub forward: Vec<String>,
     pub look: crate::settings::TabLook,
+}
+
+/// 交給另一個視窗的分頁：一個分頁，或整個群組（`group`）
+#[derive(Debug)]
+pub struct TabDrop {
+    pub tabs: Vec<MovedTab>,
+    pub group: Option<zing_core::tabgroup::Group>,
     /// 放開時游標的位置（螢幕座標，實體像素）
     pub screen: (i32, i32),
+}
+
+impl TabDrop {
+    /// 開成新視窗時的窗格
+    pub fn pane_state(self) -> crate::settings::PaneState {
+        let mut ps = crate::settings::PaneState::of(self.tabs.into_iter().map(|t| (t.path, t.look)), 0);
+        ps.groups = self.group.into_iter().collect();
+        ps
+    }
+}
+
+/// 拖曳或移到新視窗的是什麼
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Moving {
+    /// 第幾個分頁
+    Tab(usize),
+    /// 整個群組（群組的編號）
+    Group(u32),
 }
 
 /// 游標下是哪個視窗
@@ -57,25 +82,26 @@ impl App {
         }
     }
 
-    /// 在視窗外放開拖曳中的分頁
-    pub fn tab_drag_end(&mut self, p: usize, t: usize, screen: (i32, i32)) {
+    /// 在視窗外放開拖曳中的分頁或群組
+    pub fn tab_drag_end(&mut self, p: usize, what: Moving, screen: (i32, i32)) {
         self.set_tab_hover_target(None, screen);
         match self.under(screen) {
             Under::Own => {}
             Under::Other(h) => {
-                let Some(mut drop) = self.detach_tab(p, t, true) else { return };
+                let Some(mut drop) = self.detach(p, what, true) else { return };
                 drop.screen = screen;
                 crate::hub::to_window(h, crate::services::Msg::TabDrop(Box::new(drop)));
             }
-            // 唯一的分頁拖到外面時不做事（視窗本身就是那個分頁）
-            Under::Nothing => self.tab_to_new_window(p, t, Some(screen)),
+            // 視窗裡全部的分頁拖到外面時不做事（視窗本身就是它們）
+            Under::Nothing => self.tab_to_new_window(p, what, Some(screen)),
         }
     }
 
-    /// 把分頁移到新視窗（`tab.newwindow`；拖到沒有 zing 視窗的地方）。`screen`：新視窗的左上角附近；None 時錯開
-    pub fn tab_to_new_window(&mut self, p: usize, t: usize, screen: Option<(i32, i32)>) {
-        let Some(drop) = self.detach_tab(p, t, false) else {
-            return self.set_status(tr!("只有一個分頁"), false);
+    /// 把分頁或群組移到新視窗（`tab.newwindow`、`group.newwindow`；拖到沒有 zing 視窗的地方）。
+    /// `screen`：新視窗的左上角附近；None 時錯開
+    pub fn tab_to_new_window(&mut self, p: usize, what: Moving, screen: Option<(i32, i32)>) {
+        let Some(drop) = self.detach(p, what, false) else {
+            return self.set_status(tr!("視窗裡沒有其他分頁"), false);
         };
         let scale = self.gfx.scale();
         let rect = crate::window::placement(self.hwnd).map(|w| match screen {
@@ -87,10 +113,7 @@ impl App {
             }
         });
         crate::hub::open_window(crate::hub::WindowInit {
-            restore: Some(crate::settings::WindowSession {
-                panes: vec![crate::settings::PaneState::of([(drop.path, drop.look)], 0)],
-                ..Default::default()
-            }),
+            restore: Some(crate::settings::WindowSession { panes: vec![drop.pane_state()], ..Default::default() }),
             rect,
             isolated: self.isolated,
             inherit: self.inherit_for_new_window(),
@@ -98,26 +121,41 @@ impl App {
         });
     }
 
-    /// 從這個視窗拿走分頁（不記進「最近關閉的分頁」）。唯一的分頁：`close_window` 時關閉視窗，否則不拿
-    fn detach_tab(&mut self, p: usize, t: usize, close_window: bool) -> Option<TabDrop> {
+    /// 從這個視窗拿走分頁或群組（不記進「最近關閉的分頁」）。是視窗裡全部的分頁時：`close_window` 就關閉視窗，否則不拿
+    fn detach(&mut self, p: usize, what: Moving, close_window: bool) -> Option<TabDrop> {
         let total: usize = self.panes.iter().map(|pane| pane.tabs.len()).sum();
-        let tab = &self.panes[p].tabs[t];
-        let drop = TabDrop { path: tab.path.clone(), back: tab.back.clone(), forward: tab.forward.clone(), look: tab.look.clone(), screen: (0, 0) };
-        if total <= 1 {
+        let (range, group) = match what {
+            Moving::Tab(t) => (t..t + 1, None),
+            Moving::Group(id) => {
+                let groups: Vec<Option<u32>> = self.panes[p].tabs.iter().map(|t| t.look.group).collect();
+                (zing_core::tabgroup::span(&groups, id)?, self.panes[p].groups.iter().find(|g| g.id == id).cloned())
+            }
+        };
+        let moved = |tab: &crate::model::Tab| MovedTab {
+            path: tab.path.clone(),
+            back: tab.back.clone(),
+            forward: tab.forward.clone(),
+            // 單獨移走的分頁離開群組
+            look: crate::settings::TabLook { group: group.as_ref().map(|g| g.id), ..tab.look.clone() },
+        };
+        let drop = TabDrop { tabs: self.panes[p].tabs[range.clone()].iter().map(moved).collect(), group, screen: (0, 0) };
+        if range.len() >= total {
             if !close_window {
                 return None;
             }
             crate::window::close(self.hwnd);
             return Some(drop);
         }
-        let tab = if self.panes[p].tabs.len() > 1 {
-            self.take_tab(p, t)
-        } else {
+        if range.len() >= self.panes[p].tabs.len() {
             let pane = self.panes.remove(p);
             self.active_pane = self.active_pane.min(self.panes.len() - 1);
-            pane.tabs.into_iter().next()?
-        };
-        tab.cancel_load();
+            pane.tabs.iter().for_each(|t| t.cancel_load());
+        } else {
+            for t in range.rev() {
+                self.take_tab(p, t).cancel_load();
+            }
+            self.regroup(p);
+        }
         self.sync_tree();
         self.invalidate();
         Some(drop)
@@ -129,20 +167,28 @@ impl App {
         self.invalidate();
     }
 
-    /// 另一個視窗放過來的分頁：插在游標所在的分頁列，不在分頁列上時加在作用中的窗格最後
+    /// 另一個視窗放過來的分頁或群組：插在游標所在的分頁列，不在分頁列上時加在作用中的窗格最後
     pub fn on_tab_drop(&mut self, drop: TabDrop) {
         self.tab_insert = None;
         let (p, t) = self.tab_insert_at(drop.screen).unwrap_or_else(|| (self.active_pane, self.panes[self.active_pane].tabs.len()));
-        let mut tab = self.new_tab(drop.path);
-        tab.back = drop.back;
-        tab.forward = drop.forward;
-        tab.look = drop.look;
-        let pane = &mut self.panes[p];
-        let t = t.min(pane.tabs.len());
-        pane.tabs.insert(t, tab);
-        pane.active = t;
+        // 群組在這個視窗用新的編號（不與這裡的群組相同）
+        let group = drop.group.map(|g| zing_core::tabgroup::Group { id: self.new_group_id(), ..g });
+        let groups: Vec<Option<u32>> = self.panes[p].tabs.iter().map(|t| t.look.group).collect();
+        let first = if group.is_some() { zing_core::tabgroup::block_insert_at(&groups, t) } else { t.min(groups.len()) };
+        for (at, m) in (first..).zip(drop.tabs) {
+            let mut tab = self.new_tab(m.path);
+            tab.back = m.back;
+            tab.forward = m.forward;
+            tab.look = crate::settings::TabLook { group: group.as_ref().map(|g| g.id), ..m.look };
+            self.panes[p].tabs.insert(at, tab);
+            self.load(p, at);
+        }
+        match group {
+            Some(g) => self.panes[p].groups.push(g),
+            None => self.settle_tab(p, first),
+        }
+        self.panes[p].active = first;
         self.active_pane = p;
-        self.load(p, t);
         self.sync_tree();
         self.invalidate();
     }

@@ -799,6 +799,84 @@ tab.newwindow()
 tab.rename{ name = "報告" }
 ```
 
+### `tab.group(opts?)`
+
+把使用中的分頁加入群組
+
+- `opts?`：{id?: integer} 要加入的群組（同一個窗格）；沒有 id 時以使用中的分頁建立新群組
+
+```lua
+tab.group()
+```
+
+### `tab.ungroup()`
+
+使用中的分頁離開群組
+
+```lua
+tab.ungroup()
+```
+
+### `group.rename(opts?)`
+
+重新命名分頁群組
+
+- `opts?`：{id?: integer, name?: string} 沒有 name 時在標籤上直接輸入
+
+```lua
+group.rename{ name = "專案" }
+```
+
+### `group.color(opts?)`
+
+分頁群組的顏色（標籤與分頁底部的色線）
+
+- `opts?`：{id?: integer, color?: string} #rrggbb 或 none；沒有 color 時開啟色票選單
+
+```lua
+group.color{ color = "#0090ff" }
+```
+
+### `group.toggle(opts?)`
+
+收合／展開分頁群組
+
+- `opts?`：{id?: integer} 群組的編號，預設為使用中的分頁所屬的群組
+
+```lua
+group.toggle()
+```
+
+### `group.close(opts?)`
+
+關閉群組裡所有的分頁
+
+- `opts?`：{id?: integer} 群組的編號，預設為使用中的分頁所屬的群組
+
+```lua
+group.close()
+```
+
+### `group.ungroup(opts?)`
+
+取消分頁群組（分頁留著）
+
+- `opts?`：{id?: integer} 群組的編號，預設為使用中的分頁所屬的群組
+
+```lua
+group.ungroup()
+```
+
+### `group.newwindow(opts?)`
+
+把整個分頁群組移到新視窗
+
+- `opts?`：{id?: integer} 群組的編號，預設為使用中的分頁所屬的群組
+
+```lua
+group.newwindow()
+```
+
 ### `tab.color(opts?)`
 
 分頁的顏色（分頁底部的色線）

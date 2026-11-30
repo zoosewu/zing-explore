@@ -799,6 +799,84 @@ Rename the tab (only the name on the tab; kept when changing folders)
 tab.rename{ name = "Reports" }
 ```
 
+### `tab.group(opts?)`
+
+Add the active tab to a group
+
+- `opts?`: {id?: integer} the group to join (same pane); without id, creates a new group with the active tab
+
+```lua
+tab.group()
+```
+
+### `tab.ungroup()`
+
+Remove the active tab from its group
+
+```lua
+tab.ungroup()
+```
+
+### `group.rename(opts?)`
+
+Rename the tab group
+
+- `opts?`: {id?: integer, name?: string} without name, edit it directly on the label
+
+```lua
+group.rename{ name = "Project" }
+```
+
+### `group.color(opts?)`
+
+Tab group color (the label and the line at the bottom of its tabs)
+
+- `opts?`: {id?: integer, color?: string} #rrggbb or none; without color, opens the color menu
+
+```lua
+group.color{ color = "#0090ff" }
+```
+
+### `group.toggle(opts?)`
+
+Collapse or expand the tab group
+
+- `opts?`: {id?: integer} the group's number; defaults to the group of the active tab
+
+```lua
+group.toggle()
+```
+
+### `group.close(opts?)`
+
+Close all tabs in the group
+
+- `opts?`: {id?: integer} the group's number; defaults to the group of the active tab
+
+```lua
+group.close()
+```
+
+### `group.ungroup(opts?)`
+
+Ungroup the tabs (the tabs stay open)
+
+- `opts?`: {id?: integer} the group's number; defaults to the group of the active tab
+
+```lua
+group.ungroup()
+```
+
+### `group.newwindow(opts?)`
+
+Move the whole tab group to a new window
+
+- `opts?`: {id?: integer} the group's number; defaults to the group of the active tab
+
+```lua
+group.newwindow()
+```
+
 ### `tab.color(opts?)`
 
 Tab color (a line at the bottom of the tab)

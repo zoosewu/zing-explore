@@ -36,6 +36,8 @@ pub enum EditKind {
     Ask,
     /// 分頁自訂的名稱（tabmeta.rs）
     TabRename { tab: TabId },
+    /// 分頁群組的名稱
+    GroupRename { pane: usize, id: u32 },
 }
 
 pub struct Edit {
@@ -79,7 +81,8 @@ impl EditKind {
             | EditKind::BarCustom
             | EditKind::KeysSearch
             | EditKind::BarSearch
-            | EditKind::TabRename { .. } => 0,
+            | EditKind::TabRename { .. }
+            | EditKind::GroupRename { .. } => 0,
         }
     }
 
@@ -99,7 +102,8 @@ impl EditKind {
             | EditKind::Address
             | EditKind::Palette
             | EditKind::Ask
-            | EditKind::TabRename { .. } => false,
+            | EditKind::TabRename { .. }
+            | EditKind::GroupRename { .. } => false,
         }
     }
 }
@@ -121,7 +125,8 @@ impl App {
             | EditKind::BarLabel { .. }
             | EditKind::BarCustom
             | EditKind::Ask
-            | EditKind::TabRename { .. } => {}
+            | EditKind::TabRename { .. }
+            | EditKind::GroupRename { .. } => {}
         }
     }
 
@@ -188,6 +193,7 @@ impl App {
                 EditKind::BarLabel { item } => self.commit_bar_label(item, &text),
                 EditKind::BarCustom => self.commit_bar_custom(&text),
                 EditKind::TabRename { tab } => self.commit_tab_rename(tab, &text),
+                EditKind::GroupRename { pane, id } => self.commit_group_rename(pane, id, &text),
                 EditKind::KeysSearch | EditKind::BarSearch => {}
                 // 在函式開頭已處理
                 EditKind::Palette | EditKind::Ask => {}

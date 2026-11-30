@@ -105,6 +105,9 @@ pub struct PaneState {
     /// 每個分頁自訂的外觀（與 `tabs` 同順序）；都沒有自訂時不寫（舊版讀得懂）
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub looks: Vec<TabLook>,
+    /// 分頁群組（分頁所屬的群組記在 `looks` 的 `group`）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<zing_core::tabgroup::Group>,
 }
 
 impl PaneState {
@@ -112,7 +115,7 @@ impl PaneState {
     pub fn of(tabs: impl IntoIterator<Item = (String, TabLook)>, active: usize) -> Self {
         let (tabs, looks): (Vec<String>, Vec<TabLook>) = tabs.into_iter().unzip();
         let looks = if looks.iter().all(TabLook::is_default) { Vec::new() } else { looks };
-        PaneState { tabs, active, looks }
+        PaneState { tabs, active, looks, groups: Vec::new() }
     }
 
     /// 第 t 個分頁的外觀（沒有記錄是預設）
@@ -129,6 +132,9 @@ pub struct TabLook {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<zing_core::theme::Color>,
+    /// 所屬的分頁群組（窗格的 `groups` 中的編號）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 impl TabLook {
@@ -301,7 +307,7 @@ mod tests {
         let plain = PaneState::of([("C:/a".to_string(), TabLook::default())], 0);
         assert!(plain.looks.is_empty(), "沒有自訂就不寫");
         assert!(!toml::to_string(&plain).unwrap().contains("looks"));
-        let look = TabLook { title: "工作".into(), color: Some(zing_core::theme::Color::rgb(0x30a46c)) };
+        let look = TabLook { title: "工作".into(), color: Some(zing_core::theme::Color::rgb(0x30a46c)), group: Some(3) };
         let p = PaneState::of([("C:/a".to_string(), TabLook::default()), ("C:/b".to_string(), look.clone())], 1);
         let back: PaneState = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
         assert_eq!((back.look(0), back.look(1), back.look(5)), (TabLook::default(), look, TabLook::default()));

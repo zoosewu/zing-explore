@@ -80,6 +80,13 @@ impl App {
                     self.press = Some(Press::Tab { pane, tab, x: x0, y: y0, moved: true, out });
                 }
             }
+            Some(Press::Group { pane, id, x: x0, y: y0, moved, .. }) => {
+                if moved || (x - x0).abs() > DRAG_THRESHOLD || (y - y0).abs() > DRAG_THRESHOLD {
+                    let out = self.tab_drag_outside(x, y);
+                    let pane = if out.is_some() { pane } else { self.drag_group(pane, id, x, y) };
+                    self.press = Some(Press::Group { pane, id, x: x0, y: y0, moved: true, out });
+                }
+            }
             Some(Press::BarButton { item, x: x0, moved }) => {
                 if moved || (x - x0).abs() > DRAG_THRESHOLD {
                     let item = self.drag_bar_button(item, x);
@@ -352,6 +359,10 @@ impl App {
                 self.sync_tree();
                 self.press = Some(Press::Tab { pane: p, tab: t, x, y, moved: false, out: None });
             }
+            Hit::GroupLabel(p, id) => {
+                self.active_pane = p;
+                self.press = Some(Press::Group { pane: p, id, x, y, moved: false, out: None });
+            }
             Hit::TabClose(p, t) => self.close_tab(p, t),
             Hit::TabNew(p) => {
                 self.active_pane = p;
@@ -438,7 +449,9 @@ impl App {
         match press {
             Some(Press::Row { pane, row, deselect_on_up: true, .. }) => self.panes[pane].tab_mut().select_only(row),
             Some(Press::Favorite { node, moved: false, .. }) => self.open_tree_node(node),
-            Some(Press::Tab { pane, tab, out: Some(screen), .. }) => self.tab_drag_end(pane, tab, screen),
+            Some(Press::Tab { pane, tab, out: Some(screen), .. }) => self.tab_drag_end(pane, crate::tabmove::Moving::Tab(tab), screen),
+            Some(Press::Group { pane, id, out: Some(screen), .. }) => self.tab_drag_end(pane, crate::tabmove::Moving::Group(id), screen),
+            Some(Press::Group { id, moved: false, .. }) => self.exec(&format!("group.toggle --id={id}")),
             Some(Press::BarButton { item, moved: false, .. }) => {
                 self.layout = self.compute_layout();
                 if let Some(&(_, r, _)) = self.layout.cmdbar.as_ref().and_then(|b| b.buttons.iter().find(|b| b.0 == item)) {
@@ -545,6 +558,10 @@ impl App {
                 self.sync_tree();
                 self.open_tab_menu(false, x, y);
             }
+            Hit::GroupLabel(p, id) => {
+                self.active_pane = p;
+                self.open_group_menu(p, id, x, y);
+            }
             _ => {}
         }
         self.invalidate();
@@ -558,6 +575,7 @@ impl App {
                 "",
                 "tab.rename",
                 "tab.color",
+                "tab.group",
                 "",
                 "tab.close",
                 "tab.closeothers",
@@ -575,11 +593,13 @@ impl App {
         };
         let items = cmds
             .iter()
-            .map(|c| match *c {
-                "" => MenuItem::separator(),
+            .flat_map(|c| match *c {
+                "" => vec![MenuItem::separator()],
                 // 顏色直接展開成色票
-                "tab.color" => MenuItem { sub: self.tab_color_items(), ..self.cmd_menu_item(c) },
-                c => self.cmd_menu_item(c),
+                "tab.color" => vec![MenuItem { sub: self.tab_color_items(), ..self.cmd_menu_item(c) }],
+                // 加入新群組、加入群組 ▸、從群組移除
+                "tab.group" => self.tab_group_menu_items(),
+                c => vec![self.cmd_menu_item(c)],
             })
             .collect();
         self.open_menu_at(items, x, y);
