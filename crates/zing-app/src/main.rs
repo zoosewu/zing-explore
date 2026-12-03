@@ -119,7 +119,7 @@ fn main() {
 pub fn window_thread(init: hub::WindowInit) {
     zing_core::guard::mark_ui_thread();
     if let Err(e) = run(init) {
-        fatal(&tr!("zing-explore 無法啟動：{e}", e = e.message()));
+        fatal(&tr!("Zing Explore 無法啟動：{e}", e = e.message()));
     }
 }
 
@@ -196,6 +196,6 @@ fn fatal(text: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
     let t = zing_core::text::wide_z(text);
     unsafe {
-        MessageBoxW(None, windows::core::PCWSTR(t.as_ptr()), windows::core::w!("zing-explore"), MB_ICONERROR);
+        MessageBoxW(None, windows::core::PCWSTR(t.as_ptr()), windows::core::w!("Zing Explore"), MB_ICONERROR);
     }
 }

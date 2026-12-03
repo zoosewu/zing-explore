@@ -16,11 +16,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "zing-explore"
+            VALUE "FileDescription", "Zing Explore"
             VALUE "FileVersion", "@VERSION@"
             VALUE "InternalName", "zing"
             VALUE "OriginalFilename", "zing.exe"
-            VALUE "ProductName", "zing-explore"
+            VALUE "ProductName", "Zing Explore"
             VALUE "ProductVersion", "@VERSION@"
         END
     END

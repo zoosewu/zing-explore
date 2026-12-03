@@ -330,7 +330,7 @@ pub fn theme_file_dialog(owner: windows::Win32::Foundation::HWND, save: bool, na
         } else {
             CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?.cast().ok()?
         };
-        let (themes, all) = (zing_core::text::wide_z(tr!("zing-explore 主題")), zing_core::text::wide_z(tr!("所有檔案")));
+        let (themes, all) = (zing_core::text::wide_z(tr!("Zing Explore 主題")), zing_core::text::wide_z(tr!("所有檔案")));
         let filters = [
             COMDLG_FILTERSPEC { pszName: PCWSTR(themes.as_ptr()), pszSpec: w!("*.zingtheme;*.toml") },
             COMDLG_FILTERSPEC { pszName: PCWSTR(all.as_ptr()), pszSpec: w!("*.*") },

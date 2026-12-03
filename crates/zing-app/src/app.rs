@@ -732,7 +732,7 @@ impl App {
 
     /// 視窗標題顯示目前資料夾（工作列與 Alt+Tab 看得到）
     pub fn update_title(&mut self) {
-        let title = format!("{} - zing-explore", self.tab().title());
+        let title = format!("{} - Zing Explore", self.tab().title());
         if title != self.title {
             let w = zing_core::text::wide_z(&title);
             unsafe {

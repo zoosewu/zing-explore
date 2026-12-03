@@ -32,9 +32,9 @@ use zing_core::text::wide_z;
 use crate::server::{self, Server};
 
 pub const SERVICE_NAME: &str = "zing-index";
-const DISPLAY_NAME: &str = tr_key!("zing-explore 索引服務");
+const DISPLAY_NAME: &str = tr_key!("Zing Explore 索引服務");
 const DESCRIPTION: &str =
-    tr_key!("讀取 NTFS 主檔案表與變更日誌，提供 zing-explore 資料夾大小與子資料夾清單。停用後 zing-explore 改用逐資料夾掃描。");
+    tr_key!("讀取 NTFS 主檔案表與變更日誌，提供 Zing Explore 資料夾大小與子資料夾清單。停用後 Zing Explore 改用逐資料夾掃描。");
 
 static SERVER: OnceLock<Arc<Server>> = OnceLock::new();
 static STATUS: AtomicUsize = AtomicUsize::new(0);

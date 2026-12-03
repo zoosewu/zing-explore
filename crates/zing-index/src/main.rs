@@ -1,4 +1,4 @@
-//! zing-index：zing-explore 的 NTFS 索引服務。
+//! zing-index：Zing Explore 的 NTFS 索引服務。
 //!
 //! 以 Windows 服務（LocalSystem）執行，讀取每個本機 NTFS 固定磁碟的主檔案表（MFT）建立資料夾大小索引，
 //! 之後跟著變更日誌（USN Journal）更新；zing 以一般使用者身分透過 named pipe 查詢。
@@ -17,7 +17,7 @@ use std::time::Instant;
 use zing_core::indexproto::{self, QueryError, Request, Response};
 use zing_core::volindex::VolumeIndex;
 
-const USAGE: &str = tr_key!("zing-index：zing-explore 的 NTFS 索引服務
+const USAGE: &str = tr_key!("zing-index：Zing Explore 的 NTFS 索引服務
 
   zing-index --install                 安裝（或更新）並啟動服務，需要時跳出 UAC
   zing-index --uninstall               停止並移除服務，刪除快照與記錄檔

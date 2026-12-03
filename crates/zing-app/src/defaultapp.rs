@@ -63,7 +63,7 @@ pub fn status(root: &str, exe: &str) -> Status {
 
 pub fn enable(root: &str, exe: &str) -> Result<(), String> {
     zing_core::guard::io("設為預設的檔案總管");
-    let label = tr!("以 zing-explore 開啟");
+    let label = tr!("以 Zing Explore 開啟");
     for t in TYPES {
         let shell = format!("{root}\\{t}\\shell");
         set(&format!("{shell}\\{VERB}"), "", label)?;

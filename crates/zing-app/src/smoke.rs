@@ -6341,7 +6341,7 @@ function smoke_auto() end
                 let others = other_windows(c.hwnd);
                 expect("新視窗數", others.len(), 1)?;
                 let (h, title) = &others[0];
-                expect("標題", title.clone(), format!("{} - zing-explore", a.tab().title()))?;
+                expect("標題", title.clone(), format!("{} - Zing Explore", a.tab().title()))?;
                 let thread = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(*h, None) };
                 let mine = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
                 if thread == mine { Err("新視窗在同一條執行緒".into()) } else { Ok(()) }

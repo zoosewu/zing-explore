@@ -101,7 +101,7 @@ pub fn create_window(rect: Option<(i32, i32, i32, i32)>) -> windows::core::Resul
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("zing.main"),
-            w!("zing-explore"),
+            w!("Zing Explore"),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             x,
             y,
@@ -1337,8 +1337,8 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             let last = with_app(|a| a.begin_close()).unwrap_or(false);
             if active > 0 && last {
                 exempt_stall();
-                let text = wide_z(&tr!("還有 {active} 個檔案作業尚未完成，結束 zing-explore 會取消這些作業。\n\n要結束嗎？", active));
-                let answer = unsafe { MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), w!("zing-explore"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
+                let text = wide_z(&tr!("還有 {active} 個檔案作業尚未完成，結束 Zing Explore 會取消這些作業。\n\n要結束嗎？", active));
+                let answer = unsafe { MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), w!("Zing Explore"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
                 if answer == IDYES {
                     with_app(|a| {
                         a.save_session();

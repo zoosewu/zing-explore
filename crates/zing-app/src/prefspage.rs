@@ -853,7 +853,7 @@ impl App {
                     g.text(msg, Font::Small, Rect::new(rr.l + 8.0, rr.t, rr.r - 6.0, rr.b), c.text_secondary);
                 }
                 Row::AboutTitle(_) => {
-                    let name = "zing-explore";
+                    let name = "Zing Explore";
                     let w = g.measure(name, Font::Bold);
                     g.text(name, Font::Bold, Rect::new(rr.l + 8.0, rr.t, rr.r, rr.b), c.text);
                     let version = format!("v{}", crate::update::current());

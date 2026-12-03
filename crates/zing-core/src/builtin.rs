@@ -390,7 +390,7 @@ pub const PRESETS: &[Preset] = &[
     titled_short("script.reload", tr_key!("重新載入 Lua 腳本"), tr_key!("重新載入腳本")),
     titled("update.check", tr_key!("檢查更新")),
     titled_short("welcome.show", tr_key!("歡迎畫面（常用設定）"), tr_key!("歡迎畫面…")),
-    titled_short("app.exit", tr_key!("結束 zing-explore"), tr_key!("結束")),
+    titled_short("app.exit", tr_key!("結束 Zing Explore"), tr_key!("結束")),
     titled("cursor.up", tr_key!("清單：向上")),
     titled("cursor.up --extend", tr_key!("清單：向上延伸選取")),
     titled("cursor.up --keep", tr_key!("清單：焦點向上（不改選取）")),
