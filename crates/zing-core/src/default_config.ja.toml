@@ -59,6 +59,8 @@ view = "list"
 # 既定の並べ替え：name（名前）| modified（更新日時）| type（種類）| size（サイズ）；order：asc（昇順）| desc（降順）
 sort = "name"
 order = "asc"
+# 一覧表示の「割合」列：各項目が現在のフォルダーの合計サイズに占める割合とバー（view.sharecolumn で切り替え）
+share_column = false
 
 [terminal]
 # 内蔵ターミナル（terminal.toggle、Ctrl+`）のシェル：auto（PowerShell 7 があればそれ、なければ Windows PowerShell）、

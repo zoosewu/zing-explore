@@ -151,6 +151,7 @@ pub const VIEW_MENU: &[Entry] = &[
     Cmd("view.preview"),
     Cmd("tree.toggle"),
     Cmd("view.togglehidden"),
+    Cmd("view.sharecolumn"),
     Sep,
     Cmd("view.foldersizes"),
 ];

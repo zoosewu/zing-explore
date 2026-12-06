@@ -168,6 +168,8 @@ address = "path"        # path (full path) | breadcrumb
     `zing-index --scan C: --verify C:\Users` measures the time to read the MFT and compares with a folder-by-folder scan
 - **Without the index** (service not enabled, non-NTFS or network drives): with `[folder_sizes] auto = true` (the default), entering a folder on a local fixed drive
   calculates sizes folder by folder at background priority; `Ctrl+Shift+S` calculates the selected (or all) folders. Results are cached in `%LOCALAPPDATA%\zing-explore\folder-sizes.tsv`.
+- **Share column** (Settings "File list", the column header's context menu, or `view.sharecolumn`; off by default): each item's percentage of the
+  current folder's total size, with a bar. Only visible items count; the value is prefixed with "≈" until all subfolder sizes are calculated.
 
 ### Search syntax
 

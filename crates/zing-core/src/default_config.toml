@@ -59,6 +59,8 @@ view = "list"
 # 預設排序：name（名稱）| modified（修改日期）| type（類型）| size（大小）；order：asc（遞增）| desc（遞減）
 sort = "name"
 order = "asc"
+# 清單檢視的「佔比」欄：每個項目佔目前資料夾總大小的百分比與長條（view.sharecolumn 切換）
+share_column = false
 
 [terminal]
 # 內建終端機（terminal.toggle，Ctrl+`）的殼層：auto（有 PowerShell 7 就用它，否則 Windows PowerShell）、

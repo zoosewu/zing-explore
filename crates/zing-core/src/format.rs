@@ -30,6 +30,18 @@ pub fn size_short(bytes: u64) -> String {
     if u == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[u]) }
 }
 
+/// 比例（0–1）的百分比，例如 `62.5%`；有但不到 0.1% 是 `<0.1%`（佔比欄）
+pub fn percent(ratio: f64) -> String {
+    let p = ratio * 100.0;
+    if p <= 0.0 {
+        "0%".into()
+    } else if p < 0.05 {
+        "<0.1%".into()
+    } else {
+        format!("{p:.1}%")
+    }
+}
+
 /// FILETIME（UTC）轉本地時間 `2026-10-13 09:32`。0 代表未知，回傳空字串。
 pub fn filetime_local(ft: u64) -> String {
     if ft == 0 {
@@ -89,6 +101,14 @@ pub fn type_label(is_dir: bool, ext: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percents() {
+        assert_eq!(percent(0.0), "0%");
+        assert_eq!(percent(0.0001), "<0.1%");
+        assert_eq!(percent(0.625), "62.5%");
+        assert_eq!(percent(1.0), "100.0%");
+    }
 
     #[test]
     fn sizes() {

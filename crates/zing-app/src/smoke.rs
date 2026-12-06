@@ -1557,6 +1557,39 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
             expect("顯示", a.folder_size_text(&k, "資料夾A").map(|t| t.0), Some("7 B".to_string()))
         }
     }));
+    v.push(step("佔比欄：view.sharecolumn 開啟，百分比是佔資料夾合計大小的比例", |_| exec("view.sharecolumn"), {
+        let d = d.clone();
+        move |_, a| {
+            expect("設定", a.config.list.share_column, true)?;
+            let (l, r) = a.layout.panes[a.active_pane].cols[4];
+            if r - l < 100.0 {
+                return Err(format!("佔比欄寬 {}", r - l));
+            }
+            let t = a.tab();
+            expect("子資料夾的大小都算好了", t.sizes_known, true)?;
+            // 合計只算看得到的項目（隱藏的只在顯示隱藏檔案時）
+            let total: u64 = t.listing.entries.iter().filter(|e| t.counts(e)).map(|e| e.size).sum();
+            let k = crate::sizes::key(&d);
+            let i = (0..t.listing.len()).find(|&i| t.listing.name_string(i) == "資料夾A").ok_or("沒有資料夾A")?;
+            let want = zing_core::format::percent(7.0 / total as f64);
+            expect("資料夾A", a.share_text(t, &k, i).map(|s| s.1), Some(want))?;
+            // 看得到的項目合計 100%
+            let sum: f64 = (0..t.listing.len()).filter(|&i| t.counts(&t.listing.entries[i])).filter_map(|i| t.share_of(i)).sum();
+            if (sum - 1.0).abs() > 1e-9 { Err(format!("合計 {sum}")) } else { Ok(()) }
+        }
+    }));
+    v.push(step("截圖：佔比欄", |_| {}, |c, _| screenshot(c, "02b-佔比欄")));
+    v.push(step("佔比欄：點欄位標題依大小排序", |c| click(c, "", header_pos(4)), |_, a| {
+        expect("排序", a.tab().spec.key, SortKey::Size)
+    }));
+    v.push(step("佔比欄：Ctrl+1 回到名稱排序", |c| key(c, "c", VIRTUAL_KEY(b'1' as u16)), |_, a| {
+        expect("排序", a.tab().spec.key, SortKey::Name)
+    }));
+    v.push(step("佔比欄：再執行一次關閉，欄寬是 0", |_| exec("view.sharecolumn"), |_, a| {
+        expect("設定", a.config.list.share_column, false)?;
+        let (l, r) = a.layout.panes[a.active_pane].cols[4];
+        expect("佔比欄寬", r - l, 0.0)
+    }));
     v.push(step("資料夾大小：依大小遞減排序（資料夾也依大小）", |c| key(c, "c", VIRTUAL_KEY(b'4' as u16)), |_, a| {
         let s = a.tab().spec;
         expect("排序", (s.key, s.ascending), (SortKey::Size, false))?;

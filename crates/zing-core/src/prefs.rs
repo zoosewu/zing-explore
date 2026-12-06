@@ -122,6 +122,14 @@ pub const PREFS: &[Pref] = &[
     Pref { key: "list.sort", group: GENERAL, section: tr_key!("檔案清單"), label: tr_key!("預設排序"), hint: "", kind: Kind::Choice(SORT_KEYS) },
     Pref { key: "list.order", group: GENERAL, section: tr_key!("檔案清單"), label: tr_key!("排序方向"), hint: "", kind: Kind::Choice(SORT_ORDERS) },
     Pref {
+        key: "list.share_column",
+        group: GENERAL,
+        section: tr_key!("檔案清單"),
+        label: tr_key!("佔比欄"),
+        hint: tr_key!("每個項目佔目前資料夾總大小的百分比；資料夾的大小算出來才準確"),
+        kind: Kind::Bool,
+    },
+    Pref {
         key: "list.typing",
         group: GENERAL,
         section: tr_key!("檔案清單"),
@@ -301,6 +309,7 @@ impl Config {
             "list.view" => code_of(DEFAULT_VIEWS, &self.list.view).into(),
             "list.sort" => code_of(SORT_KEYS, &self.list.sort).into(),
             "list.order" => code_of(SORT_ORDERS, &self.list.order).into(),
+            "list.share_column" => self.list.share_column.to_string(),
             "terminal.shell" => self.terminal.shell.clone(),
             _ => String::new(),
         }
@@ -334,6 +343,7 @@ impl Config {
             "list.view" => self.list.view = toml_enum::<DefaultView>(value).ok_or_else(bad)?,
             "list.sort" => self.list.sort = toml_enum::<SortKey>(value).ok_or_else(bad)?,
             "list.order" => self.list.order = toml_enum::<SortOrder>(value).ok_or_else(bad)?,
+            "list.share_column" => self.list.share_column = value.parse().map_err(|_| bad())?,
             "terminal.shell" if SHELLS.iter().any(|(v, _)| v.eq_ignore_ascii_case(value)) => self.terminal.shell = value.to_ascii_lowercase(),
             _ => return Err(bad()),
         }

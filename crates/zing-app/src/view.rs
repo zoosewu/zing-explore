@@ -27,8 +27,11 @@ pub const NAV_BTN: f32 = 32.0;
 const SPLITTER_W: f32 = 5.0;
 const COL_MIN: f32 = 48.0;
 
-pub const COLUMN_TITLES: [&str; 4] = [tr_key!("名稱"), tr_key!("修改日期"), tr_key!("類型"), tr_key!("大小")];
-pub const COLUMN_KEYS: [SortKey; 4] = [SortKey::Name, SortKey::Modified, SortKey::Type, SortKey::Size];
+pub const COLUMN_TITLES: [&str; 5] = [tr_key!("名稱"), tr_key!("修改日期"), tr_key!("類型"), tr_key!("大小"), tr_key!("佔比")];
+/// 佔比欄依大小排序
+pub const COLUMN_KEYS: [SortKey; 5] = [SortKey::Name, SortKey::Modified, SortKey::Type, SortKey::Size, SortKey::Size];
+/// 佔比欄右側百分比文字的寬度（左邊是長條）
+const SHARE_TEXT_W: f32 = 64.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct PaneLayout {
@@ -41,8 +44,8 @@ pub struct PaneLayout {
     pub labels: Vec<(u32, Rect)>,
     pub tab_new: Rect,
     pub header: Rect,
-    /// 各欄的左右邊界：名稱、修改日期、類型、大小
-    pub cols: [(f32, f32); 4],
+    /// 各欄的左右邊界：名稱、修改日期、類型、大小、佔比（關閉或收起的欄寬度是 0）
+    pub cols: [(f32, f32); 5],
     pub list: Rect,
     pub scrollbar: Rect,
 }
@@ -452,11 +455,16 @@ impl App {
         pl.list = Rect::new(area.l, pl.header.b, area.r, area.b);
         pl.scrollbar = Rect::new(area.r - SCROLLBAR_W, pl.list.t, area.r, pl.list.b);
         let (content_l, content_r) = (area.l + ROW_GUTTER_L, area.r - SCROLLBAR_W - ROW_GUTTER_R);
-        let [cm, ct, cs] = fit_columns(content_r - content_l, self.cols);
-        let size_l = content_r - cs;
+        let mut widths = self.cols;
+        if !self.config.list.share_column {
+            widths[3] = 0.0;
+        }
+        let [cm, ct, cs, cp] = fit_columns(content_r - content_l, widths);
+        let share_l = content_r - cp;
+        let size_l = share_l - cs;
         let type_l = size_l - ct;
         let name_r = type_l - cm;
-        pl.cols = [(content_l, name_r), (name_r, type_l), (type_l, size_l), (size_l, content_r)];
+        pl.cols = [(content_l, name_r), (name_r, type_l), (type_l, size_l), (size_l, share_l), (share_l, content_r)];
         pl
     }
 
@@ -587,9 +595,10 @@ impl App {
                 return Hit::TabStrip(p);
             }
             if pl.header.contains(x, y) {
-                for c in 0..4 {
+                for c in 0..5 {
                     let (l, r) = pl.cols[c];
-                    if c < 3 && (x - r).abs() <= 4.0 {
+                    // 欄的右緣拖曳改變下一欄的寬度（下一欄看不到時沒有）
+                    if c < 4 && pl.cols[c + 1].1 > pl.cols[c + 1].0 && (x - r).abs() <= 4.0 {
                         return Hit::HeaderEdge(p, c);
                     }
                     if x >= l && x < r {
@@ -610,7 +619,7 @@ impl App {
                     };
                 }
                 let i = ((y - pl.list.t + t.scroll) / self.row_h()).floor();
-                let in_row = x >= pl.cols[0].0 && x < pl.cols[3].1;
+                let in_row = x >= pl.cols[0].0 && x < pl.cols[4].1;
                 if in_row && i >= 0.0 && (i as usize) < t.view.len() {
                     return Hit::Row(p, i as usize);
                 }
@@ -975,7 +984,7 @@ impl App {
         if !self.glass {
             g.fill(pl.header, c.background);
         }
-        for col in 0..4 {
+        for col in 0..5 {
             let (l, r) = pl.cols[col];
             if r - l < 8.0 {
                 continue;
@@ -983,7 +992,7 @@ impl App {
             if self.hover == Hit::Header(p, col) {
                 g.fill(Rect::new(l, pl.header.t, r, pl.header.b), c.hover);
             }
-            let font = if col == 3 { Font::SmallRight } else { Font::Small };
+            let font = if col >= 3 { Font::SmallRight } else { Font::Small };
             let sorted_here = tab.spec.key == COLUMN_KEYS[col];
             let text_r = r - 22.0;
             g.text(zing_core::i18n::tr(COLUMN_TITLES[col]), font, Rect::new(l + 12.0, pl.header.t, text_r, pl.header.b), c.text_secondary);
@@ -991,7 +1000,7 @@ impl App {
                 let arrow = if tab.spec.ascending { glyph::SORT_UP } else { glyph::SORT_DOWN };
                 g.text(arrow, Font::GlyphSmall, Rect::new(r - 20.0, pl.header.t, r - 4.0, pl.header.b), c.text_secondary);
             }
-            if col < 3 {
+            if col < 4 && pl.cols[col + 1].1 > pl.cols[col + 1].0 {
                 g.vline(r, pl.header.t + 6.0, pl.header.b - 6.0, c.border);
             }
         }
@@ -1017,7 +1026,7 @@ impl App {
             let e = tab.view[i] as usize;
             let entry = &tab.listing.entries[e];
             let y = list.t + i as f32 * rh - tab.scroll;
-            let row = Rect::new(pl.cols[0].0, y, pl.cols[3].1, y + rh);
+            let row = Rect::new(pl.cols[0].0, y, pl.cols[4].1, y + rh);
             let selected = tab.is_selected(e);
             // 焦點所在的選取列：文字一律用選取文字色（自訂主題的實心選取色上才看得見）
             let on_selection = selected && list_focused && drop_row != Some(i);
@@ -1077,6 +1086,23 @@ impl App {
                     g.text(&format::size_kb(entry.size), Font::TextRight, r, secondary);
                 } else if let Some((text, computing)) = self.folder_size_text(&size_key, &tab.listing.name_string(e)) {
                     g.text(&text, Font::TextRight, r, if computing && !on_selection { c.accent } else { secondary });
+                }
+            }
+            let (pl_, pr) = pl.cols[4];
+            if pr - pl_ > 20.0
+                && let Some((ratio, text)) = self.share_text(tab, &size_key, e)
+            {
+                let text_l = (pr - 12.0 - SHARE_TEXT_W).max(pl_ + 6.0);
+                g.text(&text, Font::TextRight, Rect::new(text_l, y, pr - 12.0, y + rh), secondary);
+                // 長條：底是淡色的軌道，長度是佔比
+                let (bl, br) = (pl_ + 12.0, text_l - 8.0);
+                if br - bl >= 16.0 {
+                    let (bt, bb) = (y + rh / 2.0 - 3.0, y + rh / 2.0 + 3.0);
+                    g.fill_round(Rect::new(bl, bt, br, bb), 3.0, secondary.with_alpha(40));
+                    let w = ((br - bl) * ratio as f32).clamp(0.0, br - bl);
+                    if w > 0.0 {
+                        g.fill_round(Rect::new(bl, bt, bl + w.max(2.0), bb), 3.0, secondary.with_alpha(170));
+                    }
                 }
             }
         }
@@ -1320,12 +1346,13 @@ pub fn clamp_col(w: f32) -> f32 {
 /// 名稱欄至少保留的寬度
 const NAME_MIN: f32 = 180.0;
 
-/// 窗格太窄時整欄收起（不縮小欄寬，日期、大小不會被截斷）：先收起類型，再收起大小，最後是修改日期。
-/// `widths` 為修改日期、類型、大小的寬度，`avail` 為清單的內容寬度；收起的欄位寬度為 0，多出的空間給名稱欄
-fn fit_columns(avail: f32, widths: [f32; 3]) -> [f32; 3] {
+/// 窗格太窄時整欄收起（不縮小欄寬，日期、大小不會被截斷）：先收起類型，再收起佔比、大小，最後是修改日期。
+/// `widths` 為修改日期、類型、大小、佔比的寬度（關閉的欄為 0），`avail` 為清單的內容寬度；
+/// 收起的欄位寬度為 0，多出的空間給名稱欄
+fn fit_columns(avail: f32, widths: [f32; 4]) -> [f32; 4] {
     let mut w = widths;
     let room = (avail - NAME_MIN).max(0.0);
-    for i in [1, 2, 0] {
+    for i in [1, 3, 2, 0] {
         if w.iter().sum::<f32>() <= room {
             break;
         }
@@ -1340,12 +1367,18 @@ mod column_tests {
 
     #[test]
     fn narrow_panes_drop_whole_columns() {
-        let cols = [150.0, 120.0, 90.0];
+        // 佔比欄關閉
+        let cols = [150.0, 120.0, 90.0, 0.0];
         assert_eq!(fit_columns(1000.0, cols), cols);
         // 依序收起類型、大小、修改日期
-        assert_eq!(fit_columns(180.0 + 300.0, cols), [150.0, 0.0, 90.0]);
-        assert_eq!(fit_columns(180.0 + 200.0, cols), [150.0, 0.0, 0.0]);
-        assert_eq!(fit_columns(180.0 + 100.0, cols), [0.0, 0.0, 0.0]);
-        assert_eq!(fit_columns(50.0, cols), [0.0, 0.0, 0.0]);
+        assert_eq!(fit_columns(180.0 + 300.0, cols), [150.0, 0.0, 90.0, 0.0]);
+        assert_eq!(fit_columns(180.0 + 200.0, cols), [150.0, 0.0, 0.0, 0.0]);
+        assert_eq!(fit_columns(180.0 + 100.0, cols), [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(fit_columns(50.0, cols), [0.0, 0.0, 0.0, 0.0]);
+        // 佔比欄在類型之後收起
+        let cols = [150.0, 120.0, 90.0, 140.0];
+        assert_eq!(fit_columns(1000.0, cols), cols);
+        assert_eq!(fit_columns(180.0 + 390.0, cols), [150.0, 0.0, 90.0, 140.0]);
+        assert_eq!(fit_columns(180.0 + 300.0, cols), [150.0, 0.0, 90.0, 0.0]);
     }
 }

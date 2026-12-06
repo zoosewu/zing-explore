@@ -1137,3 +1137,8 @@
 "預設排序" = "Default sort"
 "排序方向" = "Sort order"
 "調整過檢視或排序的資料夾維持各自的設定" = "Folders whose view or sort you changed keep their own settings"
+"佔比" = "Share"
+"佔比欄" = "Share column"
+"每個項目佔目前資料夾總大小的百分比；資料夾的大小算出來才準確" = "Each item's percentage of the current folder's total size; accurate once folder sizes are calculated"
+"顯示／隱藏佔比欄" = "Show/hide the Share column"
+"顯示／隱藏佔比欄（寫回 config.toml 的 list.share_column）" = "Show/hide the Share column (writes list.share_column in config.toml)"

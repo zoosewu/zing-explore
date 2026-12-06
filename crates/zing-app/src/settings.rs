@@ -156,6 +156,8 @@ pub struct Session {
     pub theme: Option<String>,
     pub preview_width: Option<f32>,
     pub columns: Option<[f32; 3]>,
+    /// 佔比欄的寬度（`columns` 之外另存，舊版讀得懂）
+    pub share_width: Option<f32>,
     /// 用 Ctrl+D 加入的我的最愛（設定檔中的我的最愛另外合併）
     pub favorites: Vec<String>,
     /// 我的最愛的顯示順序（含設定檔中的）；調整過順序才有，不在其中的排在後面
@@ -179,6 +181,8 @@ pub struct WindowSession {
     pub preview_visible: bool,
     pub preview_width: Option<f32>,
     pub columns: Option<[f32; 3]>,
+    /// 佔比欄的寬度（`columns` 之外另存，舊版讀得懂）
+    pub share_width: Option<f32>,
 }
 
 impl Default for Session {
@@ -193,6 +197,7 @@ impl Default for Session {
             theme: None,
             preview_width: None,
             columns: None,
+            share_width: None,
             favorites: Vec::new(),
             favorite_order: Vec::new(),
             palette_recent: Vec::new(),
@@ -219,6 +224,7 @@ impl Session {
             preview_visible: self.preview_visible,
             preview_width: self.preview_width,
             columns: self.columns,
+            share_width: self.share_width,
         }
     }
 
@@ -232,6 +238,7 @@ impl Session {
         self.preview_visible = w.preview_visible;
         self.preview_width = w.preview_width;
         self.columns = w.columns;
+        self.share_width = w.share_width;
     }
 
     /// 程式旁已經有 session.toml（不是第一次啟動）

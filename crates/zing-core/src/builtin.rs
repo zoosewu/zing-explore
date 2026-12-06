@@ -201,6 +201,7 @@ builtins! {
     ViewMode, VIEW, Some("view") => spec("view.mode", &["mode \"list\"|\"small\"|\"medium\"|\"large\"|\"thumbnails\""], tr_key!("切換清單／縮圖檢視"), "view.mode(\"medium\")");
     ViewThumbsize, VIEW, None => spec("view.thumbsize", &[tr_key!("opts {delta: integer} 加減的像素")], tr_key!("調整縮圖大小"), "view.thumbsize{ delta = 16 }");
     ViewTogglehidden, VIEW, Some("hidden") => spec("view.togglehidden", &[], tr_key!("顯示／隱藏隱藏檔案"), "view.togglehidden()");
+    ViewSharecolumn, VIEW, None => spec("view.sharecolumn", &[], tr_key!("顯示／隱藏佔比欄（寫回 config.toml 的 list.share_column）"), "view.sharecolumn()");
     IndexInstall, TOOLS, None => spec("index.install", &[], tr_key!("啟用 NTFS 索引服務（需要系統管理員權限）"), "index.install()");
     IndexUninstall, TOOLS, None => spec("index.uninstall", &[], tr_key!("移除 NTFS 索引服務"), "index.uninstall()");
     IndexStatus, TOOLS, None => spec("index.status", &[], tr_key!("顯示 NTFS 索引服務狀態"), "index.status()");
@@ -343,6 +344,7 @@ pub const PRESETS: &[Preset] = &[
     titled_short("view.sort --by=type", tr_key!("依類型排序"), tr_key!("類型")),
     titled_short("view.sort --by=size", tr_key!("依大小排序"), tr_key!("大小")),
     titled_short("view.togglehidden", tr_key!("顯示／隱藏隱藏檔案"), tr_key!("隱藏的項目")),
+    titled_short("view.sharecolumn", tr_key!("顯示／隱藏佔比欄"), tr_key!("佔比欄")),
     titled("view.foldersizes", tr_key!("計算資料夾大小")),
     titled_short("view.preview", tr_key!("顯示／隱藏預覽窗格"), tr_key!("預覽窗格")),
     titled_short("file.batchrename", tr_key!("批次重新命名（選取多個項目時 F2）"), tr_key!("批次重新命名")),

@@ -71,6 +71,13 @@ pub struct Tab {
     pub background: Option<(String, u64)>,
     /// 自訂的名稱與顏色（tabmeta.rs）
     pub look: crate::settings::TabLook,
+    /// 看得到的項目（隱藏的只在顯示隱藏檔案時算，不管篩選）大小的合計：佔比欄的分母；
+    /// 清單、資料夾大小、是否顯示隱藏檔案改變時更新
+    share_total: u64,
+    /// 合計包含隱藏的項目（最後一次 `rebuild_view`／`apply_listing` 的 show_hidden）
+    counts_hidden: bool,
+    /// 看得到的子資料夾都有這次算出的大小（否則佔比欄是約略值）；由 `App::patch_tab_sizes` 設定
+    pub sizes_known: bool,
 }
 
 /// 列舉完成後要選取的項目
@@ -145,6 +152,9 @@ impl Tab {
             shown: false,
             background: None,
             look: Default::default(),
+            share_total: 0,
+            counts_hidden: false,
+            sizes_known: true,
         }
     }
 
@@ -159,6 +169,8 @@ impl Tab {
     /// 換資料夾前清空內容
     pub fn reset_contents(&mut self) {
         self.listing = Arc::new(Listing::default());
+        self.share_total = 0;
+        self.sizes_known = true;
         self.background = None;
         self.sorted.clear();
         self.view.clear();
@@ -182,6 +194,10 @@ impl Tab {
         self.focus = focused.and_then(|e| self.view.iter().position(|&v| v as usize == e)).unwrap_or(0);
         self.anchor = self.anchor.min(self.view.len().saturating_sub(1));
         self.recount_selection();
+        if self.counts_hidden != show_hidden {
+            self.counts_hidden = show_hidden;
+            self.update_share_total();
+        }
     }
 
     pub fn set_filter(&mut self, filter: String, show_hidden: bool) {
@@ -383,6 +399,25 @@ impl Tab {
             self.sorted = sorted;
             self.rebuild_view(show_hidden);
         }
+        // 新的清單中資料夾的大小還沒寫入（`App::patch_tab_sizes`）
+        self.counts_hidden = show_hidden;
+        self.sizes_known = !self.listing.entries.iter().any(|e| e.is_dir() && self.counts(e));
+        self.update_share_total();
+    }
+
+    /// 項目算進佔比的合計：看得到的（不管篩選）
+    pub fn counts(&self, e: &zing_core::listing::Entry) -> bool {
+        self.counts_hidden || !e.is_hidden()
+    }
+
+    fn update_share_total(&mut self) {
+        self.share_total = self.listing.entries.iter().filter(|e| self.counts(e)).map(|e| e.size).sum();
+    }
+
+    /// 第 `e` 項佔清單所有項目合計大小的比例（佔比欄）；合計是 0 時沒有
+    pub fn share_of(&self, e: usize) -> Option<f64> {
+        let size = self.listing.entries.get(e)?.size;
+        (self.share_total > 0).then(|| size as f64 / self.share_total as f64)
     }
 
     pub fn focused_entry(&self) -> Option<usize> {
@@ -486,6 +521,7 @@ impl Tab {
 
     /// 項目的大小改變後（資料夾大小算好）：有選取的才需要重算
     pub fn sizes_changed(&mut self, entries: &[usize]) {
+        self.update_share_total();
         if entries.iter().any(|&e| self.is_selected(e)) {
             self.recount_selection();
         }

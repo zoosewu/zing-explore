@@ -223,9 +223,11 @@ impl App {
         self.open_menu_at(out, x, y);
     }
 
-    /// 欄位標題的右鍵選單：排序
+    /// 欄位標題的右鍵選單：排序、佔比欄
     pub fn open_header_menu(&mut self, x: f32, y: f32) {
-        let items = self.menu_entries(core::menu(core::MENU_SORT));
+        let mut items = self.menu_entries(core::menu(core::MENU_SORT));
+        items.push(MenuItem::separator());
+        items.push(self.cmd_menu_item("view.sharecolumn"));
         self.open_menu_at(items, x, y);
     }
 

@@ -1117,6 +1117,14 @@ view.thumbsize{ delta = 16 }
 view.togglehidden()
 ```
 
+### `view.sharecolumn()`
+
+割合の列の表示／非表示（config.toml の list.share_column に書き込みます）
+
+```lua
+view.sharecolumn()
+```
+
 ### `index.install()`
 
 NTFS インデックス サービスを有効にする（管理者権限が必要）

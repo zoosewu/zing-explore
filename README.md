@@ -197,6 +197,8 @@ address = "path"        # path（完整路徑）| breadcrumb（麵包屑）
     `zing-index --scan C: --verify C:\Users` 可量測讀取 MFT 的時間並與逐資料夾掃描比對
 - **沒有索引時**（服務未啟用、非 NTFS 磁碟、網路磁碟）：設定 `[folder_sizes] auto = true`（預設）時，進入本機固定磁碟上的資料夾
   就以背景優先權逐資料夾計算；`Ctrl+Shift+S` 計算選取的（或全部）資料夾。結果快取在 `%LOCALAPPDATA%\zing-explore\folder-sizes.tsv`。
+- **佔比欄**（設定「檔案清單」、欄位標題的右鍵選單或 `view.sharecolumn`，預設關閉）：每個項目佔目前資料夾總大小的百分比與長條；
+  只算看得到的項目，子資料夾的大小還沒全部算好時前面加「≈」。
 
 ### 全磁碟搜尋的語法
 

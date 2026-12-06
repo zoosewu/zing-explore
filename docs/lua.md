@@ -1117,6 +1117,14 @@ view.thumbsize{ delta = 16 }
 view.togglehidden()
 ```
 
+### `view.sharecolumn()`
+
+顯示／隱藏佔比欄（寫回 config.toml 的 list.share_column）
+
+```lua
+view.sharecolumn()
+```
+
 ### `index.install()`
 
 啟用 NTFS 索引服務（需要系統管理員權限）

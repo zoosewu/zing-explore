@@ -59,6 +59,8 @@ view = "list"
 # Default sort: name | modified (date modified) | type | size; order: asc (ascending) | desc (descending)
 sort = "name"
 order = "asc"
+# The "Share" column in the list view: each item's percentage of the current folder's total size, with a bar (toggle: view.sharecolumn)
+share_column = false
 
 [terminal]
 # Shell of the built-in terminal (terminal.toggle, Ctrl+`): auto (PowerShell 7 when installed, otherwise Windows PowerShell),

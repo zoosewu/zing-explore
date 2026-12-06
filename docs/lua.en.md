@@ -1117,6 +1117,14 @@ Show/hide hidden files
 view.togglehidden()
 ```
 
+### `view.sharecolumn()`
+
+Show/hide the Share column (writes list.share_column in config.toml)
+
+```lua
+view.sharecolumn()
+```
+
 ### `index.install()`
 
 Enable the NTFS index service (needs administrator rights)

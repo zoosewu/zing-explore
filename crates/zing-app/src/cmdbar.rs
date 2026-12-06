@@ -168,6 +168,7 @@ impl App {
             "view.preview" => self.preview.visible,
             "tree.toggle" => self.tree_visible && self.tree_side != zing_core::config::TreeSide::Hidden,
             "view.togglehidden" => self.show_hidden,
+            "view.sharecolumn" => self.config.list.share_column,
             _ => false,
         }
     }

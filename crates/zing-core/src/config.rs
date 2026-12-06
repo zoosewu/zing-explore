@@ -183,6 +183,8 @@ pub struct ListConfig {
     pub view: DefaultView,
     pub sort: crate::sort::SortKey,
     pub order: SortOrder,
+    /// 清單檢視的「佔比」欄：每個項目佔目前資料夾總大小的百分比與長條
+    pub share_column: bool,
 }
 
 impl ListConfig {

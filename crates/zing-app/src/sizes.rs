@@ -268,18 +268,27 @@ impl App {
     /// 先找出要改的項目，真的有改變才複製清單（清單可能與背景排序共用，複製 10 萬筆要數毫秒）。
     pub fn patch_tab_sizes(&mut self, p: usize, t: usize) -> bool {
         let tab: &mut Tab = &mut self.panes[p].tabs[t];
-        let Some(m) = self.sizes.map.get(&key(&tab.path)) else { return false };
+        let Some(m) = self.sizes.map.get(&key(&tab.path)) else {
+            let known = !tab.listing.entries.iter().any(|e| e.is_dir() && tab.counts(e));
+            tab.sizes_known = known;
+            return false;
+        };
         let listing = &tab.listing;
+        // 佔比欄：看得到的子資料夾都有這次算出的大小才是準確的
+        let mut known = true;
         let changes: Vec<(usize, u64)> = (0..listing.len())
             .filter(|&i| listing.entries[i].is_dir())
             .filter_map(|i| {
-                let bytes = match m.get(&key(&listing.name_string(i))) {
+                let info = m.get(&key(&listing.name_string(i)));
+                known &= !tab.counts(&listing.entries[i]) || info.is_some_and(|i| i.state == SizeState::Fresh);
+                let bytes = match info {
                     Some(info) if info.state != SizeState::Computing => info.size.bytes,
                     _ => 0,
                 };
                 (listing.entries[i].size != bytes).then_some((i, bytes))
             })
             .collect();
+        tab.sizes_known = known;
         if changes.is_empty() {
             return false;
         }
@@ -289,6 +298,22 @@ impl App {
         }
         tab.sizes_changed(&changes.iter().map(|c| c.0).collect::<Vec<_>>());
         true
+    }
+
+    /// 佔比欄：（佔目前資料夾合計大小的比例, 文字）；子資料夾的大小還不齊時文字前面加「≈」。
+    /// 「此電腦」、還沒有大小（或計算中）的資料夾沒有
+    pub fn share_text(&self, tab: &Tab, parent_key: &str, e: usize) -> Option<(f64, String)> {
+        if tab.path.is_empty() {
+            return None;
+        }
+        if tab.listing.entries.get(e)?.is_dir()
+            && self.sizes.get(parent_key, &tab.listing.name_string(e)).is_none_or(|i| i.state == SizeState::Computing)
+        {
+            return None;
+        }
+        let ratio = tab.share_of(e)?;
+        let text = zing_core::format::percent(ratio);
+        Some((ratio, if tab.sizes_known { text } else { format!("≈ {text}") }))
     }
 
     /// 大小欄的文字；計算中回傳 true（以強調色顯示）

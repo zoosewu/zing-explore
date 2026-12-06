@@ -217,8 +217,8 @@ pub struct App {
     pub tree_width: f32,
     pub focus: Focus,
     pub show_hidden: bool,
-    /// 修改日期、類型、大小欄寬（名稱欄填滿其餘空間）
-    pub cols: [f32; 3],
+    /// 修改日期、類型、大小、佔比的欄寬（名稱欄填滿其餘空間；佔比欄關閉時不顯示）
+    pub cols: [f32; 4],
     pub favorites: Vec<String>,
     pub pool: Pool,
     pub notifier: Notifier,
@@ -393,7 +393,10 @@ impl App {
             theme_watch: None,
             preview: crate::preview::Preview::new(session.preview_visible, session.preview_width.unwrap_or(360.0)),
             tree_width: session.tree_width.unwrap_or(theme.metrics.tree_width),
-            cols: session.columns.unwrap_or([150.0, 120.0, 100.0]),
+            cols: {
+                let [m, t, s] = session.columns.unwrap_or([150.0, 120.0, 100.0]);
+                [m, t, s, session.share_width.unwrap_or(140.0)]
+            },
             theme,
             show_hidden: config.show_hidden,
             config,
@@ -536,7 +539,8 @@ impl App {
             preview_visible: self.preview.visible,
             theme: (self.theme_name != self.config.theme).then(|| self.theme_name.clone()),
             preview_width: Some(self.preview.width),
-            columns: Some(self.cols),
+            columns: Some([self.cols[0], self.cols[1], self.cols[2]]),
+            share_width: Some(self.cols[3]),
             favorites: self.session.favorites.clone(),
             favorite_order: self.session.favorite_order.clone(),
             palette_recent: self.palette_recent.clone(),
@@ -1839,6 +1843,11 @@ impl App {
                 self.zoom_thumbs(p, delta);
             }
             Cmd::IndexInstall | Cmd::IndexUninstall | Cmd::IndexStatus => self.index_command(&inv.name),
+            Cmd::ViewSharecolumn => {
+                if let Some(i) = zing_core::prefs::PREFS.iter().position(|p| p.key == "list.share_column") {
+                    self.set_pref(i, (!self.config.list.share_column).to_string());
+                }
+            }
             Cmd::ViewTogglehidden => {
                 self.set_show_hidden(!self.show_hidden);
                 let show_hidden = self.show_hidden;
@@ -2032,6 +2041,12 @@ impl App {
         for pane in &mut self.panes {
             for t in &mut pane.tabs {
                 t.rebuild_view(show_hidden);
+            }
+        }
+        // 佔比欄：算進合計的子資料夾變了，重新判斷大小是否都已算好
+        for p in 0..self.panes.len() {
+            for t in 0..self.panes[p].tabs.len() {
+                self.patch_tab_sizes(p, t);
             }
         }
         self.tree.reset_probes();
