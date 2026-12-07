@@ -240,6 +240,8 @@ pub struct App {
     next_tab_id: TabId,
     pub status: Option<(String, bool, Instant)>,
     title: String,
+    /// 每個窗格上次繪製時顯示的分頁（`App::sync_shown_tabs`）
+    pub(crate) shown_tabs: Vec<TabId>,
     pub hover: Hit,
     pub press: Option<Press>,
     /// 拖放進來時游標所在的窗格與列（列為 None 表示放到目前資料夾）
@@ -428,6 +430,7 @@ impl App {
             next_tab_id: 1,
             status: None,
             title: String::new(),
+            shown_tabs: Vec::new(),
             hover: Hit::None,
             press: None,
             drop_hover: None,
@@ -2033,6 +2036,10 @@ impl App {
         if self.config.context_menu != old.context_menu {
             self.menu_prepared = None;
         }
+        // 開啟佔比欄：顯示中的資料夾的子資料夾大小在背景計算
+        if self.config.list.share_column && !old.list.share_column {
+            self.sizes_for_shown_tabs();
+        }
         self.invalidate();
     }
 
@@ -2048,6 +2055,10 @@ impl App {
             for t in 0..self.panes[p].tabs.len() {
                 self.patch_tab_sizes(p, t);
             }
+        }
+        // 開始顯示隱藏的資料夾：它們也算進佔比的合計，要有大小
+        if show_hidden && self.config.list.share_column {
+            self.sizes_for_shown_tabs();
         }
         self.tree.reset_probes();
         self.invalidate();

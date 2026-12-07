@@ -645,6 +645,7 @@ impl App {
             return;
         }
         self.schedule_tree_probes();
+        self.sync_shown_tabs();
         self.update_preview_target();
         self.render();
         self.load_backdrops();

@@ -323,10 +323,7 @@ impl App {
             self.refresh_index_info();
             // 服務剛安裝或移除：重新查詢目前顯示的資料夾
             self.sizes.index_touched.clear();
-            for p in 0..self.panes.len() {
-                let t = self.panes[p].active;
-                self.folder_sizes_on_enter(p, t);
-            }
+            self.sizes_for_shown_tabs();
         }
     }
 }

@@ -1590,6 +1590,36 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         let (l, r) = a.layout.panes[a.active_pane].cols[4];
         expect("佔比欄寬", r - l, 0.0)
     }));
+    v.push(step(
+        "佔比欄：關閉自動計算時，開啟佔比欄就在背景計算過時的資料夾大小",
+        {
+            let dir_a = dir_a.clone();
+            move |_| {
+                with_app(|a| {
+                    a.config.folder_sizes.auto = false;
+                    a.sizes.mark_stale(&dir_a);
+                });
+                exec("view.sharecolumn");
+            }
+        },
+        {
+            let d = d.clone();
+            move |_, a| {
+                expect("計算中", a.sizes.pending, 0)?;
+                let k = crate::sizes::key(&d);
+                expect("資料夾A", a.sizes.get(&k, "資料夾A").map(|i| i.state), Some(crate::sizes::SizeState::Fresh))?;
+                expect("子資料夾的大小都算好了", a.tab().sizes_known, true)
+            }
+        },
+    ));
+    v.push(step(
+        "佔比欄：關閉，恢復自動計算",
+        |_| {
+            exec("view.sharecolumn");
+            with_app(|a| a.config.folder_sizes.auto = true);
+        },
+        |_, a| expect("設定", a.config.list.share_column, false),
+    ));
     v.push(step("資料夾大小：依大小遞減排序（資料夾也依大小）", |c| key(c, "c", VIRTUAL_KEY(b'4' as u16)), |_, a| {
         let s = a.tab().spec;
         expect("排序", (s.key, s.ascending), (SortKey::Size, false))?;

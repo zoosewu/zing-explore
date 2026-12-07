@@ -2,7 +2,8 @@
 //!
 //! - 有 NTFS 索引服務時大小直接由服務提供（`index.rs`）；這裡是沒有索引時的逐資料夾掃描。
 //! - `view.foldersizes`（Ctrl+Shift+S）計算選取的資料夾，沒有選取資料夾時計算目前清單中所有資料夾；
-//!   設定 `[folder_sizes] auto = true`（預設）時，進入本機固定磁碟上的資料夾就自動計算。
+//!   設定 `[folder_sizes] auto = true`（預設）時，進入本機固定磁碟上的資料夾就自動計算；
+//!   開著佔比欄（`list.share_column`）時不論設定、不論磁碟種類都自動計算（開啟時、顯示隱藏檔案時也算）。
 //!   計算執行緒以背景模式執行（磁碟與 CPU 優先權最低）。
 //! - 在專用的執行緒池計算（不佔用排序等工作的執行緒），換資料夾時取消（自動重新整理不取消）；
 //!   計算途中約每 150 ms 回報累計值。
@@ -176,8 +177,13 @@ impl App {
         let dirs = |idx: Vec<usize>| -> Vec<String> {
             idx.into_iter().filter(|&i| tab.listing.entries[i].is_dir()).map(|i| tab.listing.name_string(i)).collect()
         };
-        let mut names = if auto { Vec::new() } else { dirs(tab.selected_entries()) };
-        if names.is_empty() {
+        // 自動計算：算進佔比合計的所有資料夾（不管篩選）
+        let mut names = if auto {
+            dirs((0..tab.listing.len()).filter(|&i| tab.counts(&tab.listing.entries[i])).collect())
+        } else {
+            dirs(tab.selected_entries())
+        };
+        if names.is_empty() && !auto {
             names = dirs(tab.view.iter().map(|&v| v as usize).collect());
         }
         names.retain(|n| match self.sizes.get(&parent_key, n).map(|i| i.state) {
@@ -189,6 +195,8 @@ impl App {
             return;
         }
         let cancel = tab.size_cancel.clone();
+        // 只有設定的自動計算限本機固定磁碟；開著佔比欄時網路磁碟、隨身碟也算（背景、換資料夾就取消）
+        let local_only = auto && !self.config.list.share_column;
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 4);
         if self.sizes.pool.is_none() {
             self.sizes.pool = Some(Pool::background(threads, "zing-sizes"));
@@ -203,7 +211,7 @@ impl App {
             let (n, cancel, parent) = (self.notifier.clone(), cancel.clone(), parent.clone());
             self.sizes.pool.as_ref().unwrap().spawn(move || {
                 let full = path::join(&parent, &name);
-                let skip = auto && !is_fixed_drive(&full);
+                let skip = local_only && !is_fixed_drive(&full);
                 let result = if skip || cancel.load(Ordering::Relaxed) {
                     None
                 } else {
@@ -364,11 +372,36 @@ impl App {
         }
     }
 
-    /// 進入資料夾（列舉完成）時，若設定為自動就計算
+    /// 進入資料夾（列舉完成、切換到已載入的分頁）時，設定為自動或開著佔比欄就計算
     pub fn auto_folder_sizes(&mut self, p: usize, t: usize) {
-        if self.config.folder_sizes.auto && t == self.panes[p].active && !self.panes[p].tabs[t].path.is_empty() {
+        let wanted = self.config.folder_sizes.auto || self.config.list.share_column;
+        if wanted && t == self.panes[p].active && !self.panes[p].tabs[t].path.is_empty() {
             self.compute_folder_sizes(p, true, true);
         }
+    }
+
+    /// 每個窗格顯示中的分頁：有索引就查詢，否則依設定計算
+    pub fn sizes_for_shown_tabs(&mut self) {
+        for p in 0..self.panes.len() {
+            let t = self.panes[p].active;
+            self.folder_sizes_on_enter(p, t);
+        }
+    }
+
+    /// 繪製前：切換到已載入的分頁時同樣計算（還在載入的，列舉完成時計算）
+    pub fn sync_shown_tabs(&mut self) {
+        if self.panes.iter().map(|pane| pane.tab().id).eq(self.shown_tabs.iter().copied()) {
+            return;
+        }
+        let shown: Vec<_> = self.panes.iter().map(|pane| pane.tab().id).collect();
+        for p in 0..self.panes.len() {
+            let tab = self.panes[p].tab();
+            if !self.shown_tabs.contains(&tab.id) && !tab.is_loading() {
+                let t = self.panes[p].active;
+                self.folder_sizes_on_enter(p, t);
+            }
+        }
+        self.shown_tabs = shown;
     }
 }
 
