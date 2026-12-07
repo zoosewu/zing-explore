@@ -3,7 +3,7 @@
 //! - 有 NTFS 索引服務時大小直接由服務提供（`index.rs`）；這裡是沒有索引時的逐資料夾掃描。
 //! - `view.foldersizes`（Ctrl+Shift+S）計算選取的資料夾，沒有選取資料夾時計算目前清單中所有資料夾；
 //!   設定 `[folder_sizes] auto = true`（預設）時，進入本機固定磁碟上的資料夾就自動計算；
-//!   開著佔比欄（`list.share_column`）時不論設定、不論磁碟種類都自動計算（開啟時、顯示隱藏檔案時也算）。
+//!   開著佔比欄（`list.share_column`）時不論設定都自動計算（開啟時、顯示隱藏檔案時也算），同樣只限本機固定磁碟。
 //!   計算執行緒以背景模式執行（磁碟與 CPU 優先權最低）。
 //! - 在專用的執行緒池計算（不佔用排序等工作的執行緒），換資料夾時取消（自動重新整理不取消）；
 //!   計算途中約每 150 ms 回報累計值。
@@ -195,8 +195,6 @@ impl App {
             return;
         }
         let cancel = tab.size_cancel.clone();
-        // 只有設定的自動計算限本機固定磁碟；開著佔比欄時網路磁碟、隨身碟也算（背景、換資料夾就取消）
-        let local_only = auto && !self.config.list.share_column;
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 4);
         if self.sizes.pool.is_none() {
             self.sizes.pool = Some(Pool::background(threads, "zing-sizes"));
@@ -211,7 +209,8 @@ impl App {
             let (n, cancel, parent) = (self.notifier.clone(), cancel.clone(), parent.clone());
             self.sizes.pool.as_ref().unwrap().spawn(move || {
                 let full = path::join(&parent, &name);
-                let skip = local_only && !is_fixed_drive(&full);
+                // 自動計算只算本機固定磁碟（網路磁碟、隨身碟要 Ctrl+Shift+S）
+                let skip = auto && !is_fixed_drive(&full);
                 let result = if skip || cancel.load(Ordering::Relaxed) {
                     None
                 } else {

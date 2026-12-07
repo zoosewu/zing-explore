@@ -126,7 +126,7 @@ pub const PREFS: &[Pref] = &[
         group: GENERAL,
         section: tr_key!("檔案清單"),
         label: tr_key!("佔比欄"),
-        hint: tr_key!("每個項目佔目前資料夾總大小的百分比；開著時在背景計算子資料夾的大小（網路磁碟也算）"),
+        hint: tr_key!("每個項目佔目前資料夾總大小的百分比；開著時在背景計算本機磁碟上子資料夾的大小"),
         kind: Kind::Bool,
     },
     Pref {
