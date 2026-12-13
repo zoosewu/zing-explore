@@ -63,6 +63,10 @@ pub const TIMER_KEY_MENU_PREPARE: usize = 16;
 pub const TIMER_SCRIPT_RELOAD: usize = 17;
 /// 自動檢查更新（update.rs：啟動 1 分鐘後，之後每小時看一次是否已滿 24 小時）
 pub const TIMER_UPDATE: usize = 18;
+/// 畫面變動後停一下，工作階段有改變就送出（`App::session_maybe_changed`）
+pub const TIMER_SESSION: usize = 19;
+/// 畫面變動後多久比對一次工作階段
+const SESSION_DELAY_MS: u32 = 2000;
 
 /// 右鍵選單的自訂項目
 pub const MENU_NEW_TAB: u32 = shell::EXTRA_ID_BASE + 1;
@@ -242,8 +246,14 @@ pub struct App {
     title: String,
     /// 每個窗格上次繪製時顯示的分頁（`App::sync_shown_tabs`）
     pub(crate) shown_tabs: Vec<TabId>,
+    /// 最後送出的工作階段（沒變就不再送）；隔離模式只記錄、不送
+    pub(crate) session_sent: Option<Session>,
+    /// 等著比對工作階段（TIMER_SESSION 已設定）
+    session_pending: bool,
     pub hover: Hit,
     pub press: Option<Press>,
+    pub activate_on_release: bool,
+    pub drag_sources: crate::input::DragSources,
     /// 拖放進來時游標所在的窗格與列（列為 None 表示放到目前資料夾）
     pub drop_hover: Option<(usize, Option<usize>)>,
     /// 拖放進來時游標所在的分頁（使用中的分頁以外；放到那個分頁的資料夾）
@@ -431,8 +441,12 @@ impl App {
             status: None,
             title: String::new(),
             shown_tabs: Vec::new(),
+            session_sent: None,
+            session_pending: false,
             hover: Hit::None,
             press: None,
+            activate_on_release: false,
+            drag_sources: Default::default(),
             drop_hover: None,
             drop_tab: None,
             edit: None,
@@ -552,9 +566,38 @@ impl App {
     }
 
     /// 送出工作階段的快照，Hub 合併所有視窗後寫入 session.toml（不等待；隔離模式不送）
-    pub fn save_session(&self) {
+    pub fn save_session(&mut self) {
+        self.send_session(self.session_snapshot());
+    }
+
+    fn send_session(&mut self, snap: Session) {
         if !self.isolated {
-            crate::hub::snapshot(self.win.id, self.session_snapshot());
+            crate::hub::snapshot(self.win.id, snap.clone());
+        }
+        self.session_sent = Some(snap);
+    }
+
+    /// 工作階段可能改變了（重繪、視窗移動）：停 `SESSION_DELAY_MS` 再比對，
+    /// 連續的變動只比對一次；當掉時最多少掉這段時間的變更
+    pub fn session_maybe_changed(&mut self) {
+        if self.session_pending || self.closing {
+            return;
+        }
+        self.session_pending = true;
+        unsafe { SetTimer(Some(self.hwnd), TIMER_SESSION, SESSION_DELAY_MS, None) };
+    }
+
+    pub fn on_session_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_SESSION);
+        }
+        self.session_pending = false;
+        // 關閉中：關閉時已經送過（不是最後一個視窗時 Hub 會移除它，不能再送）
+        if !self.closing {
+            let snap = self.session_snapshot();
+            if self.session_sent.as_ref() != Some(&snap) {
+                self.send_session(snap);
+            }
         }
     }
 
@@ -1300,7 +1343,7 @@ impl App {
             Msg::TerminalPaste(text) => self.terminal_send_text(&text),
             Msg::CompareDone { generation, result } => self.on_compare_done(generation, result),
             Msg::CompareContent { generation, same } => self.on_compare_content(generation, same),
-            Msg::DragPidls { id, pidls } => {
+            Msg::DragPidls { id, paths, pidls } => {
                 if let Some(Press::DragOut { id: d, copy_only }) = self.press
                     && d == id
                 {
@@ -1309,6 +1352,7 @@ impl App {
                         let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
                     }
                     if let Some(pidls) = pidls {
+                        self.drag_sources = crate::input::DragSources::new(paths);
                         self.modal = Some(Modal::DragOut { pidls, copy_only });
                     }
                 }

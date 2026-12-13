@@ -650,6 +650,8 @@ impl App {
         self.render();
         self.load_backdrops();
         self.sync_preview_host();
+        // 會改變工作階段的操作（分頁、資料夾、版面）都會重繪
+        self.session_maybe_changed();
         if mode == FrameMode::Now {
             // 已畫好整個視窗：等待中的 WM_PAINT 不必再處理（啟動時 WM_SIZE 的這一幀就是第一幀）
             unsafe {

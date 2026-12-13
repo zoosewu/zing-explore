@@ -28,6 +28,33 @@ impl Mods {
     }
 }
 
+/// DragOver 會頻繁呼叫；來源只整理一次，每次只需檢查目標的祖先。
+#[derive(Default)]
+pub struct DragSources {
+    paths: std::collections::HashSet<String>,
+    common_parent: Option<String>,
+}
+
+impl DragSources {
+    pub fn new(items: Vec<String>) -> Self {
+        let paths: std::collections::HashSet<_> = items.into_iter().map(|p| p.to_lowercase()).collect();
+        let mut parents = paths.iter().map(|p| zing_core::path::parent(p));
+        let common_parent = parents.next().flatten().filter(|p| parents.all(|other| other.as_ref() == Some(p)));
+        Self { paths, common_parent }
+    }
+
+    fn allows(&self, folder: &str, ctrl: bool) -> bool {
+        if self.paths.is_empty() {
+            return true;
+        }
+        let folder = folder.to_lowercase();
+        if !ctrl && self.common_parent.as_ref() == Some(&folder) {
+            return false;
+        }
+        !std::path::Path::new(&folder).ancestors().filter_map(|p| p.to_str()).any(|p| self.paths.contains(p))
+    }
+}
+
 const DRAG_THRESHOLD: f32 = 4.0;
 const NAV_COMMANDS: [&str; 4] = ["nav.back", "nav.forward", "nav.up", "nav.refresh"];
 
@@ -46,30 +73,42 @@ impl App {
         self.hit_test(&self.layout, x, y)
     }
 
+    /// 在背景時按下清單的項目先不啟用視窗（WM_MOUSEACTIVATE）：拖出去時 zing 留在後面，
+    /// 才能放進原本在前景的程式；沒有拖曳就在放開時啟用
+    pub fn defers_mouse_activation(&mut self, x: f32, y: f32) -> bool {
+        matches!(self.fresh_hit(x, y), Hit::Row(..))
+    }
+
+    fn start_drag_out(&mut self, paths: Vec<String>, copy_only: bool) {
+        self.activate_on_release = false;
+        self.press = None;
+        if paths.iter().any(|p| crate::shell::parse_in_background(p)) {
+            // 網路磁碟等：路徑在背景解析，好了還按著才開始拖曳（仍擷取滑鼠，放開就取消）
+            static DRAG_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let id = DRAG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            self.press = Some(Press::DragOut { id, copy_only });
+            let n = self.notifier.clone();
+            crate::shell::parse_pidls(paths, move |paths, pidls| n.send(crate::services::Msg::DragPidls { id, paths, pidls }));
+            return;
+        }
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        if let Some(pidls) = crate::shell::parse_local(&paths).filter(|p| !p.is_empty()) {
+            self.drag_sources = DragSources::new(paths);
+            self.modal = Some(Modal::DragOut { pidls, copy_only });
+        }
+    }
+
     pub fn on_mouse_move(&mut self, x: f32, y: f32) {
         match self.press {
             Some(Press::Row { pane, x: x0, y: y0, .. }) => {
-                if (x - x0).abs() > DRAG_THRESHOLD || (y - y0).abs() > DRAG_THRESHOLD {
+                if crate::window::past_drag_threshold(self.hwnd, x - x0, y - y0) {
                     let tab = self.panes[pane].tab();
                     let paths = if tab.path.is_empty() { Vec::new() } else { tab.target_paths() };
                     // 壓縮檔是唯讀的：從裡面拖出只能複製
                     let copy_only = zing_core::archive::is_inside(&tab.path);
-                    self.press = None;
-                    if !paths.is_empty() && paths.iter().any(|p| crate::shell::parse_in_background(p)) {
-                        // 網路磁碟等：路徑在背景解析，好了還按著才開始拖曳（仍擷取滑鼠，放開就取消）
-                        static DRAG_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                        let id = DRAG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                        self.press = Some(Press::DragOut { id, copy_only });
-                        let n = self.notifier.clone();
-                        crate::shell::parse_pidls(paths, move |pidls| n.send(crate::services::Msg::DragPidls { id, pidls }));
-                        return;
-                    }
-                    unsafe {
-                        let _ = ReleaseCapture();
-                    }
-                    if let Some(pidls) = crate::shell::parse_local(&paths).filter(|p| !p.is_empty()) {
-                        self.modal = Some(Modal::DragOut { pidls, copy_only });
-                    }
+                    self.start_drag_out(paths, copy_only);
                 }
             }
             Some(Press::Tab { pane, tab, x: x0, y: y0, moved, .. }) => {
@@ -905,7 +944,7 @@ impl App {
     }
 
     /// 拖放進來時的目標資料夾（螢幕座標轉成 DIP 後由呼叫端傳入）
-    pub fn drop_target_at(&mut self, x: f32, y: f32) -> Option<String> {
+    pub fn drop_target_at(&mut self, x: f32, y: f32, ctrl: bool) -> Option<String> {
         let hit = self.fresh_hit(x, y);
         let tab = match hit {
             Hit::Tab(p, t) | Hit::TabClose(p, t) if t != self.panes[p].active => Some((p, t)),
@@ -932,6 +971,7 @@ impl App {
         };
         // 壓縮檔是唯讀的：不能放進去
         let folder = folder.filter(|f| !f.is_empty() && !zing_core::archive::is_inside(f));
+        let folder = folder.filter(|f| self.drag_sources.allows(f, ctrl));
         let hover = if folder.is_some() { hover } else { None };
         let tab = tab.filter(|_| folder.is_some());
         if hover != self.drop_hover || tab != self.drop_tab {
@@ -940,5 +980,23 @@ impl App {
             self.invalidate();
         }
         folder
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DragSources;
+
+    #[test]
+    fn drag_target_respects_path_components_and_modifiers() {
+        let sources = DragSources::new(vec![r"C:\dir\folder".into(), r"C:\dir\Ä".into()]);
+        for ctrl in [false, true] {
+            assert!(!sources.allows(r"C:\Dir\Folder", ctrl));
+            assert!(!sources.allows(r"c:\dir\ä\sub\child", ctrl));
+            assert!(sources.allows(r"C:\dir\folder2", ctrl));
+        }
+        assert!(!sources.allows(r"C:\Dir", false));
+        assert!(sources.allows(r"C:\Dir", true));
+        assert!(DragSources::default().allows(r"C:\Dir", false));
     }
 }

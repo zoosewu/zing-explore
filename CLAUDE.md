@@ -63,6 +63,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - UI 執行緒禁止：檔案 I/O、網路、等待鎖、會阻塞的 Shell 呼叫。工作交給 `services::Pool`，結果經 `Notifier` 送回。
 - 多視窗（`hub.rs`）：每個視窗一條 UI 執行緒、各有一個 `App`（`window::APP` 是 thread_local），一個視窗卡住不影響其他視窗。
   主執行緒是 Hub：開視窗的執行緒（`hub::open_window`，`window.new`／Ctrl+N），最後一個視窗結束時結束程序；視窗送給 Hub 的訊息經 channel，不等待回覆。
+  工作階段變更後約兩秒自動存檔，修改我的最愛、關閉視窗及關機或登出時也會儲存；確認關機或登出時會等 Hub 寫完。
   session.toml 只有 Hub 寫：各視窗送快照（`App::save_session` → `hub::snapshot`），第一個視窗在最上層（舊版讀得懂）、
   其餘在 `windows`；關掉的不是最後一個視窗就不再還原它。共用的狀態（設定、主題、我的最愛、快速鍵與命令列的檔案）改了就
   `App::broadcast` 一個 `hub::Shared`，其他視窗在 `on_shared` 套用、不再轉送；新增共用的狀態時同步加一種 `Shared`。
@@ -198,6 +199,10 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   放置目標解析中時回報不能放，COM 在拖曳中一直呼叫 DragOver，好了就進入；拖出時按住超過拖曳距離先 `Press::DragOut`，
   解析好（`Msg::DragPidls`）還按著才開始拖曳，放開就取消。冒煙測試以 `shell::TEST_PARSE_IN_BACKGROUND` 把本機路徑當成網路路徑，
   拖出時不真的開始拖曳（`SHDoDragDrop` 看的是真實的滑鼠），改記在 `shell::TEST_DRAG_OUT`。
+  拖出的距離依系統設定（`window::past_drag_threshold`，SM_CXDRAG／SM_CYDRAG）。自己拖出的項目（`App::drag_sources`，
+  `input::DragSources`）與它們底下的資料夾不是放置目標，原本所在的資料夾只有按住 Ctrl（複製）才是（與檔案總管相同）。
+  zing 在背景時按下清單的項目先不啟用視窗（WM_MOUSEACTIVATE 回傳 MA_NOACTIVATE，`App::activate_on_release`）：
+  拖出去時 zing 留在後面、可以放進前景的程式，沒有拖曳就在放開時啟用。
 - 測試卡住的 Shell 擴充功能：debug build 設定 `ZING_TEST_SHELL_DELAY_MS=8000`，第一個右鍵選單會延遲；UI 必須仍可操作，3 秒後再按右鍵會改用新主機。
 - 新增相依套件前，評估對執行檔大小與啟動時間的影響。
 - 介面文字（含錯誤訊息、命令面板標題、Lua API 說明、zing-index 的命令列輸出）一律經 `tr!`（`zing_core::i18n`，原文為繁體中文）；

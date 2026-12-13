@@ -87,7 +87,7 @@ pub fn resolve_theme(name: &str) -> (Theme, Option<String>) {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowState {
     pub x: i32,
@@ -97,7 +97,7 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneState {
     pub tabs: Vec<String>,
@@ -143,7 +143,7 @@ impl TabLook {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Session {
     pub window: Option<WindowState>,
@@ -170,7 +170,7 @@ pub struct Session {
 }
 
 /// 一個視窗自己的工作階段（位置、窗格、分頁、樹狀列、預覽、欄寬）；其餘（主題、我的最愛…）是所有視窗共用的
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowSession {
     pub window: Option<WindowState>,

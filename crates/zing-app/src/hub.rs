@@ -109,6 +109,8 @@ enum HubMsg {
     Register(u32, Notifier),
     /// 視窗目前的工作階段（關閉時、共用的部分改變時）
     Snapshot(u32, Box<Session>),
+    /// 立即寫入，寫完回覆（Windows 關機、登出）
+    Flush(std::sync::mpsc::Sender<()>),
     Broadcast(u32, Shared),
     CloseAll,
     /// 視窗正在關閉：之後送給它的訊息改送給其他視窗
@@ -203,6 +205,10 @@ impl Hub {
                 }
                 self.latest = Some(*session);
                 self.dirty = true;
+            }
+            HubMsg::Flush(done) => {
+                self.save();
+                let _ = done.send(());
             }
             HubMsg::Broadcast(from, shared) => {
                 for (_, n) in self.notifiers.iter().filter(|(i, _)| *i != from) {
@@ -334,6 +340,13 @@ pub fn register(id: u32, notifier: Notifier) {
 /// 視窗目前的工作階段（Hub 合併後寫檔；隔離模式不送）
 pub fn snapshot(id: u32, session: Session) {
     send(HubMsg::Snapshot(id, Box::new(session)));
+}
+
+/// 等 Hub 寫完排在前面的工作階段與快取（Windows 關機、登出時，回傳後程序可能隨時被結束）；最多等 `timeout`
+pub fn flush(timeout: std::time::Duration) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    send(HubMsg::Flush(tx));
+    let _ = rx.recv_timeout(timeout);
 }
 
 /// 共用的變更轉送給其他視窗

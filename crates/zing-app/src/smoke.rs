@@ -1539,6 +1539,27 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
             Ok(())
         }
     }));
+    v.push(step(
+        "工作階段：換資料夾後約 2 秒自動記下（不必關閉視窗）",
+        {
+            let dir_a = dir_a.clone();
+            move |_| {
+                with_app(|a| a.navigate(a.active_pane, dir_a, true));
+            }
+        },
+        {
+            let dir_a = dir_a.clone();
+            move |_, a| {
+                let sent = a.session_sent.as_ref().ok_or("還沒記下工作階段")?;
+                let pane = sent.panes.get(sent.active_pane).ok_or("沒有窗格")?;
+                expect("記下的分頁", pane.tabs.get(pane.active), Some(&dir_a))
+            }
+        },
+    ));
+    v.push(step("工作階段：回到測試資料夾", |_| exec("nav.back"), {
+        let d = d.clone();
+        move |_, a| at(a, &d)
+    }));
     v.push(step("視窗圖示（第一幀之後載入）", |_| {}, |c, _| {
         let icon = unsafe { SendMessageW(c.hwnd, WM_GETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(0))) };
         if icon.0 != 0 { Ok(()) } else { Err("沒有設定視窗圖示".into()) }
@@ -2091,7 +2112,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         let parent = path::parent(&d).unwrap_or_default();
         move |_, a| {
             let r = *a.compute_layout().panes[0].tabs.get(1).ok_or("找不到分頁")?;
-            let folder = a.drop_target_at(r.l + 10.0, (r.t + r.b) / 2.0);
+            let folder = a.drop_target_at(r.l + 10.0, (r.t + r.b) / 2.0, false);
             let marked = a.drop_tab;
             a.drop_tab = None;
             a.drop_hover = None;
@@ -3945,6 +3966,35 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         )
         .slow(),
     );
+    v.push(step("背景拖出：列會延後啟用；略過來源與原資料夾，Ctrl 可複製回原處", |_| {}, |_, a| {
+        let pane = a.active_pane;
+        let layout = a.compute_layout();
+        let pl = &layout.panes[pane];
+        let row = |name| {
+            let i = a.panes[pane].tab().find_view(name)?;
+            let r = a.item_rect(pane, i)?;
+            Some((pl.cols[0].0 + 40.0, (r.t + r.b) / 2.0))
+        };
+        let (sx, sy) = row("資料夾B").ok_or("找不到來源")?;
+        let (tx, ty) = row("資料夾A").ok_or("找不到目標")?;
+        let (hx, hy) = (sx, (pl.header.t + pl.header.b) / 2.0);
+        let dir = a.panes[pane].tab().path.clone();
+        expect("清單列延後啟用", a.defers_mouse_activation(sx, sy), true)?;
+        expect("欄標題立即啟用", a.defers_mouse_activation(hx, hy), false)?;
+        a.drag_sources = crate::input::DragSources::new(vec![path::join(&dir, "資料夾B")]);
+        let other = a.drop_target_at(tx, ty, false);
+        let source = a.drop_target_at(sx, sy, true);
+        let highlight = a.drop_hover;
+        let parent = a.drop_target_at(hx, hy, false);
+        let copy = a.drop_target_at(hx, hy, true);
+        a.drag_sources = Default::default();
+        a.drop_hover = None;
+        expect("其他資料夾可放置", other, Some(path::join(&dir, "資料夾A")))?;
+        expect("來源資料夾不能放置", source, None)?;
+        expect("來源無標示", highlight, None)?;
+        expect("原處不能移動", parent, None)?;
+        expect("原處可複製", copy, Some(dir))
+    }));
     v.push(
         step(
             "拖出：網路位置的項目在背景解析，好了還按著才開始拖曳",

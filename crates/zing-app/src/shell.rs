@@ -25,7 +25,7 @@ use windows::Win32::System::Ole::{
     CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropSource, IDropTarget,
     IDropTarget_Impl, OleGetClipboard, OleSetClipboard, ReleaseStgMedium,
 };
-use windows::Win32::System::SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS};
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, CLSID_DragDropHelper, CMF_CANRENAME, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE,
@@ -88,12 +88,13 @@ pub fn parse_in_background(p: &str) -> bool {
 }
 
 /// 在背景解析 PIDL，全部成功才回傳。每次一條執行緒：某個網路位置卡住時不影響其他的
-pub fn parse_pidls(paths: Vec<String>, done: impl FnOnce(Option<Vec<Pidl>>) + Send + 'static) {
+pub fn parse_pidls(paths: Vec<String>, done: impl FnOnce(Vec<String>, Option<Vec<Pidl>>) + Send + 'static) {
     let _ = std::thread::Builder::new().name("zing-pidl".into()).spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        done(paths.iter().map(|p| Pidl::parse(p).ok()).collect());
+        let pidls = paths.iter().map(|p| Pidl::parse(p).ok()).collect();
+        done(paths, pidls);
         unsafe { CoUninitialize() };
     });
 }
@@ -1024,7 +1025,7 @@ fn shell_drop_target(hwnd: HWND, pidl: &Pidl) -> Option<IDropTarget> {
 }
 
 /// 由視窗層提供：螢幕座標 → 放置目標資料夾；以及拖曳中的游標位置（None 表示離開）
-pub type ResolveFn = fn(POINT) -> Option<String>;
+pub type ResolveFn = fn(POINT, bool) -> Option<String>;
 pub type HoverFn = fn(Option<POINT>);
 /// 放下檔案時交給背景檔案作業：(來源, 目標資料夾, 是否移動, 何時讓來源知道已用完)
 pub type TransferFn = fn(Vec<String>, String, bool, DropFinish);
@@ -1160,7 +1161,7 @@ impl DropTarget {
     /// 游標移到不同資料夾時，切換轉發對象
     fn retarget(&self, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         let p = POINT { x: pt.x, y: pt.y };
-        let folder = (self.resolve)(p);
+        let folder = (self.resolve)(p, keys.contains(MK_CONTROL));
         let mut st = self.state.borrow_mut();
         if folder != st.folder {
             if let Some(inner) = st.inner.take() {
@@ -1197,7 +1198,7 @@ impl DropTarget {
                 None => {
                     if st.parsing.insert(folder.clone()) {
                         let (parsed, key) = (st.parsed.clone(), folder.clone());
-                        parse_pidls(vec![folder], move |r| {
+                        parse_pidls(vec![folder], move |_, r| {
                             if let Ok(mut m) = parsed.lock() {
                                 m.insert(key, r.and_then(|mut v| v.pop()));
                             }

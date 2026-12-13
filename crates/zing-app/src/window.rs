@@ -134,6 +134,15 @@ pub fn close(hwnd: HWND) {
     }
 }
 
+pub fn past_drag_threshold(hwnd: HWND, dx: f32, dy: f32) -> bool {
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd);
+        let scale = dpi as f32 / 96.0;
+        dx.abs() * scale >= GetSystemMetricsForDpi(SM_CXDRAG, dpi).max(1) as f32
+            || dy.abs() * scale >= GetSystemMetricsForDpi(SM_CYDRAG, dpi).max(1) as f32
+    }
+}
+
 pub fn focus_main(hwnd: HWND) {
     unsafe {
         let _ = SetFocus(Some(hwnd));
@@ -790,6 +799,7 @@ fn run_modal(hwnd: HWND, modal: Modal) {
         Modal::DragOut { pidls, copy_only } => {
             let _ = shell::drag_out(hwnd, &pidls, copy_only);
             with_app(|a| {
+                a.drag_sources = Default::default();
                 a.drop_hover = None;
                 a.drop_tab = None;
                 a.invalidate();
@@ -865,10 +875,10 @@ pub fn drop_target() -> Option<IDropTarget> {
     DROP_TARGET.with(|d| d.borrow().clone())
 }
 
-fn drop_resolve(pt: POINT) -> Option<String> {
+fn drop_resolve(pt: POINT, ctrl: bool) -> Option<String> {
     with_app(|a| {
         let (x, y) = screen_to_dip(a.hwnd, pt);
-        a.drop_target_at(x, y)
+        a.drop_target_at(x, y, ctrl)
     })
     .flatten()
 }
@@ -1045,16 +1055,30 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             with_app(|a| a.on_mouse_leave());
             Some(LRESULT(0))
         }
+        WM_MOUSEACTIVATE => {
+            let left = ((lparam.0 >> 16) as u32) == WM_LBUTTONDOWN;
+            let defer = left && unsafe { GetForegroundWindow() } != hwnd && {
+                let (x, y) = lparam_xy(LPARAM(unsafe { GetMessagePos() } as isize));
+                let (x, y) = screen_to_dip(hwnd, POINT { x, y });
+                with_app(|a| a.defers_mouse_activation(x, y)).unwrap_or(false)
+            };
+            with_app(|a| a.activate_on_release = defer);
+            defer.then_some(LRESULT(MA_NOACTIVATE as isize))
+        }
         WM_LBUTTONDOWN => {
             let (x, y) = dip(lparam);
             // 點命令面板內部時保留輸入框的焦點
-            if !with_app(|a| a.palette_contains(x, y)).unwrap_or(false) {
+            if !with_app(|a| a.activate_on_release || a.palette_contains(x, y)).unwrap_or(false) {
                 focus_main(hwnd);
             }
             with_app(|a| a.on_lbutton_down(x, y));
             Some(LRESULT(0))
         }
         WM_LBUTTONUP => {
+            if with_app(|a| std::mem::take(&mut a.activate_on_release)).unwrap_or(false) {
+                unsafe { let _ = SetForegroundWindow(hwnd); }
+                focus_main(hwnd);
+            }
             with_app(|a| a.on_lbutton_up());
             Some(LRESULT(0))
         }
@@ -1128,7 +1152,10 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             None
         }
         WM_CAPTURECHANGED => {
-            with_app(|a| a.press = None);
+            with_app(|a| {
+                a.press = None;
+                a.activate_on_release = false;
+            });
             Some(LRESULT(0))
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -1240,6 +1267,9 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                 crate::app::TIMER_UPDATE => {
                     with_app(|a| a.on_update_timer());
                 }
+                crate::app::TIMER_SESSION => {
+                    with_app(|a| a.on_session_timer());
+                }
                 crate::app::TIMER_SCRIPT_RELOAD => {
                     with_app(|a| a.on_script_reload_timer());
                 }
@@ -1323,6 +1353,24 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
         // F10 放開：DefWindowProc 會進入（沒有選單列的）選單模式並吞掉下一個按鍵；F10 已由命令列處理。
         // Shift+F10 照常交給 DefWindowProc（轉成 WM_CONTEXTMENU）
         WM_SYSKEYUP if wparam.0 == 0x79 && !Mods::current().shift => Some(LRESULT(0)),
+        // 只移動位置不會重繪：一樣記進工作階段
+        WM_MOVE => {
+            with_app(|a| a.session_maybe_changed());
+            None
+        }
+        // Windows 關機、登出、重新開機：不會收到 WM_CLOSE，在這裡記下工作階段（回傳後程序可能隨時被結束，所以等 Hub 寫完）
+        WM_QUERYENDSESSION => {
+            with_app(|a| a.save_session());
+            None
+        }
+        WM_ENDSESSION => {
+            if wparam.0 != 0 {
+                with_app(|a| a.save_session());
+                crate::hub::flush(std::time::Duration::from_secs(3));
+                exempt_stall();
+            }
+            Some(LRESULT(0))
+        }
         WM_CLOSE => {
             // 已確認結束、等作業停止的視窗（計時器或作業結束時再送 WM_CLOSE）
             if with_app(|a| a.pending_exit).unwrap_or(false) {
