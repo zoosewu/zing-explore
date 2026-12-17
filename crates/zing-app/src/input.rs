@@ -330,6 +330,7 @@ impl App {
                 self.navigate(pane, p, true);
             }
             Hit::CrumbMenu(p) => self.open_crumb_menu(p),
+            Hit::RecentFolders => self.open_recent_menu(),
             Hit::Address => crate::window::begin_address_edit(self),
             Hit::FilterChip => self.set_filter(String::new()),
             Hit::CmdButton(k) => {
@@ -577,7 +578,7 @@ impl App {
             }
             Hit::TreeRow(i) | Hit::TreeArrow(i) => self.open_tree_menu(i, x, y, screen),
             Hit::Crumb(path) | Hit::CrumbMenu(path) => self.open_address_menu(path, x, y),
-            Hit::Address => {
+            Hit::Address | Hit::RecentFolders => {
                 let path = self.tab().path.clone();
                 self.open_address_menu(path, x, y);
             }

@@ -2027,6 +2027,58 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         }
     }));
     v.push(step(
+        "網址列：「⌄」列出最近去過的資料夾（最近的在上面、目前的打勾）",
+        |c| {
+            let at = with_app(|a| {
+                let r = a.compute_layout().recent;
+                ((r.l + r.r) / 2.0, (r.t + r.b) / 2.0)
+            });
+            click(c, "", at);
+        },
+        {
+            let (dir_a, dir_b) = (dir_a.clone(), dir_b.clone());
+            move |_, a| {
+                let recent = a.recent_folders();
+                let same = |i: usize, p: &str| recent.get(i).is_some_and(|r| r.eq_ignore_ascii_case(p));
+                if !same(0, &dir_b) || !same(1, &dir_a) {
+                    return Err(format!("最近去過的資料夾：{recent:?}"));
+                }
+                let m = a.menu.as_ref().ok_or("選單沒有開啟")?;
+                let items: Vec<(&str, bool)> = m.levels[0].items.iter().map(|i| (i.label.as_str(), i.checked)).collect();
+                expect("項目數", items.len(), recent.len())?;
+                expect("第一項打勾", items[0].1, true)?;
+                expect("打勾的項目", items.iter().filter(|(_, c)| *c).count(), 1)
+            }
+        },
+    ));
+    v.push(step("截圖：最近去過的資料夾", |_| {}, |c, _| screenshot(c, "網址列的最近資料夾")));
+    v.push(step(
+        "網址列：選最近去過的「資料夾A」就到那裡",
+        {
+            let dir_a = dir_a.clone();
+            move |c| click(c, "", menu_item_pos(0, &dir_a))
+        },
+        {
+            let dir_a = dir_a.clone();
+            move |_, a| {
+                expect("選單", a.menu.is_none(), true)?;
+                at(a, &dir_a)
+            }
+        },
+    ));
+    v.push(step("網址列：回到「資料夾B」", {
+        let dir_b = dir_b.clone();
+        move |_| {
+            with_app(|a| {
+                let p = a.active_pane;
+                a.navigate(p, dir_b.clone(), true);
+            });
+        }
+    }, {
+        let dir_b = dir_b.clone();
+        move |_, a| at(a, &dir_b)
+    }));
+    v.push(step(
         "選單：項目比視窗高時以滾輪、方向鍵捲動",
         |c| {
             with_app(|a| {

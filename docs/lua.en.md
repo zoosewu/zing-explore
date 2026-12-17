@@ -525,6 +525,14 @@ Go to a folder (same as `go`)
 nav["goto"]("C:\\Windows") -- goto is a Lua keyword, so write it like this; or use go()
 ```
 
+### `nav.recent()`
+
+Recent folders
+
+```lua
+nav.recent()
+```
+
 ### `address.edit()`
 
 Edit address bar

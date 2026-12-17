@@ -22,7 +22,7 @@ cargo build --release
 - Type to filter instantly (wildcards such as `*.rs`; the IME composition window is aligned with the filter label), `Esc` clears
 - Search all drives (`Ctrl+F`): instantly search every local NTFS drive by name or path, filter by type, size and date modified, and sort (needs the NTFS index service; see "Folder sizes and search all drives" below).
   Separate several words with spaces (all must match), `*` `?` wildcards, `"…"` for words containing spaces; `Enter` goes to the containing folder and selects the item, `Ctrl+Enter` opens it
-- Breadcrumb address bar (`Ctrl+L` to type a path)
+- Breadcrumb address bar (`Ctrl+L` to type a path); the ⌄ at its right end lists the 20 most recently visited folders
 - Copy / cut / paste (interoperable with File Explorer), delete to the Recycle Bin, rename (`F2`), new folder (`Ctrl+Shift+N`)
 - Batch rename (`F2` with several items selected): find and replace (text or regular expressions, `$1` references groups, `\w`, `\d`, `\p{Han}` work with CJK), scope (name without extension / extension / whole name),
   numbering `{n}`, `{n:3}` (zero-padded), `{n:3:10}` (starting at 10, counting only matching items), case conversion; live preview with conflicts highlighted

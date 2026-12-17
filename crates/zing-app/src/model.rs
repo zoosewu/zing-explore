@@ -215,8 +215,7 @@ impl Tab {
         self.loading
     }
 
-    /// 這個路徑列舉成功過（冒煙測試檢查用）
-    #[cfg(any(test, feature = "smoke"))]
+    /// 這個路徑列舉成功過
     pub fn shown(&self) -> bool {
         self.shown
     }

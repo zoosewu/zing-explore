@@ -525,6 +525,14 @@ nav.home()
 nav["goto"]("C:\\Windows") -- goto は Lua の予約語なのでこう書く。go() も使える
 ```
 
+### `nav.recent()`
+
+最近使ったフォルダー
+
+```lua
+nav.recent()
+```
+
 ### `address.edit()`
 
 アドレスバーを編集

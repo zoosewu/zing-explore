@@ -315,7 +315,7 @@ pub struct App {
     closed_tabs: Vec<ClosedTab>,
     /// 第一次啟動（程式旁沒有 session.toml）：第一幀之後顯示歡迎畫面
     pub first_run: bool,
-    session: Session,
+    pub(crate) session: Session,
     /// 這個視窗（多視窗，hub.rs）
     pub win: crate::hub::WinInfo,
     /// 其他視窗切換的主題正在載入：載入完成時不再轉送
@@ -575,6 +575,7 @@ impl App {
             favorites: self.session.favorites.clone(),
             favorite_order: self.session.favorite_order.clone(),
             palette_recent: self.palette_recent.clone(),
+            recent_folders: self.session.recent_folders.clone(),
             windows: Vec::new(),
         }
     }
@@ -664,7 +665,7 @@ impl App {
             .filter(|j| !j.is_finished())
             .map(|j| crate::jobs::JobInfo { id: j.id, title: j.title.clone(), glyph: j.glyph, ctl: j.ctl.clone() })
             .collect();
-        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone() }
+        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone(), recent: self.session.recent_folders.clone() }
     }
 
     /// 接手開這個視窗的視窗的復原堆疊與進行中的作業
@@ -672,6 +673,7 @@ impl App {
         self.undo_stack = inherit.undo;
         self.redo_stack = inherit.redo;
         self.cut = inherit.cut;
+        self.session.recent_folders = inherit.recent;
         for j in inherit.jobs {
             self.add_job(j);
         }
@@ -745,6 +747,7 @@ impl App {
             Shared::Undo(event) => self.on_undo_event(event),
             Shared::FolderView { path, view, when } => self.folder_views.set(&path, view, when),
             Shared::Cut(marks) => self.on_shared_cut(marks),
+            Shared::Recent(list) => self.on_shared_recent(list),
             #[cfg(feature = "smoke")]
             Shared::Probe(tx) => {
                 self.layout = self.compute_layout();
@@ -1250,11 +1253,16 @@ impl App {
                 let Some((p, t)) = self.find_tab(tab) else { return };
                 let show_hidden = self.show_hidden;
                 let is_active = p == self.active_pane && t == self.panes[p].active;
+                let first = !self.panes[p].tabs[t].shown();
                 let listed = self.panes[p].tabs[t].accept_listing(generation, listing, sorted, done, show_hidden);
                 if listed == Listed::Ignored {
                     return;
                 }
                 if let Listed::Done { selected, refresh } = listed {
+                    if first && is_active {
+                        let path = self.panes[p].tabs[t].path.clone();
+                        self.remember_folder(&path);
+                    }
                     // 已知的資料夾大小寫進新清單；設定為自動時計算
                     let path_key = crate::sizes::key(&self.panes[p].tabs[t].path);
                     if self.sizes.has_parent(&path_key) {
@@ -1626,6 +1634,7 @@ impl App {
                 self.navigate(p, target.to_string(), true);
             }
             Cmd::AddressEdit => window::begin_address_edit(self),
+            Cmd::NavRecent => self.open_recent_menu(),
             Cmd::PaletteOpen => self.open_palette(),
             Cmd::SearchOpen => self.open_search(),
             Cmd::KeysEdit => self.open_keys_panel(),

@@ -525,6 +525,14 @@ nav.home()
 nav["goto"]("C:\\Windows") -- goto 是 Lua 的保留字，要這樣寫；也可以用 go()
 ```
 
+### `nav.recent()`
+
+最近去過的資料夾
+
+```lua
+nav.recent()
+```
+
 ### `address.edit()`
 
 編輯網址列

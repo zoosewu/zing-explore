@@ -80,6 +80,7 @@ builtins! {
     NavRefresh, NAV, Some("sync") => spec("nav.refresh", &[], tr_key!("重新整理"), "nav.refresh()");
     NavHome, NAV, Some("home") => spec("nav.home", &[], tr_key!("回到使用者資料夾"), "nav.home()");
     NavGoto, NAV, None => spec("nav.goto", &[tr_key!("path string 路徑")], tr_key!("切換到資料夾（同 `go`）"), tr_key!("nav[\"goto\"](\"C:\\\\Windows\") -- goto 是 Lua 的保留字，要這樣寫；也可以用 go()"));
+    NavRecent, NAV, None => spec("nav.recent", &[], tr_key!("最近去過的資料夾"), "nav.recent()");
     AddressEdit, NAV, None => spec("address.edit", &[], tr_key!("編輯網址列"), "address.edit()");
     PaletteOpen, OTHER, None => spec("palette.open", &[], tr_key!("開啟命令面板"), "palette.open()");
     SearchOpen, TOOLS, Some("search") => spec("search.open", &[], tr_key!("全磁碟搜尋：以名稱、路徑搜尋所有 NTFS 磁碟，可篩選與排序（語法見 README；需要 NTFS 索引服務）"), "search.open()");
@@ -297,6 +298,7 @@ pub const PRESETS: &[Preset] = &[
     titled("nav.open", tr_key!("開啟")),
     titled("nav.refresh", tr_key!("重新整理")),
     titled("nav.home", tr_key!("前往使用者資料夾")),
+    titled("nav.recent", tr_key!("最近去過的資料夾")),
     titled("address.edit", tr_key!("編輯網址列")),
     titled("file.copy", tr_key!("複製")),
     titled("file.cut", tr_key!("剪下")),

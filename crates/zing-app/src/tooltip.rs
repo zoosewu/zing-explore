@@ -52,6 +52,7 @@ impl App {
         let lay = &self.layout;
         match *hit {
             Hit::Nav(i) => Some((self.tip_text(&label_for(NAV[i]), NAV[i], true), lay.nav[i])),
+            Hit::RecentFolders => Some((self.tip_text(tr!("最近去過的資料夾"), "nav.recent", false), lay.recent)),
             Hit::SettingsGear => Some((self.tip_text(tr!("設定"), "settings.open", false), lay.settings_btn)),
             Hit::CmdButton(k) => {
                 let bl = lay.cmdbar.as_ref()?;

@@ -43,6 +43,7 @@ pub struct Inherit {
     pub redo: Vec<(String, crate::shell::FileOp)>,
     pub jobs: Vec<crate::jobs::JobInfo>,
     pub cut: crate::cut::CutMarks,
+    pub recent: Vec<String>,
 }
 
 /// App 知道的、關於自己這個視窗的事
@@ -78,6 +79,8 @@ pub enum Shared {
     FolderView { path: String, view: zing_core::folderview::FolderView, when: u64 },
     /// 剪下的項目（cut.rs）
     Cut(crate::cut::CutMarks),
+    /// 最近去過的資料夾（recent.rs）
+    Recent(Vec<String>),
 }
 
 /// 冒煙測試問其他視窗的狀態

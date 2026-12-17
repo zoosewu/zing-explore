@@ -59,6 +59,8 @@ pub struct Layout {
     /// 工具列最右側的設定按鈕（固定，不受設定檔的按鈕影響）
     pub settings_btn: Rect,
     pub address: Rect,
+    /// 網址列右側的「⌄」：最近去過的資料夾（recent.rs）
+    pub recent: Rect,
     pub crumbs: Vec<(Rect, String)>,
     /// 每一層後面的「›」（完整路徑樣式是分隔的「\」）：點了列出那一層的子資料夾（範圍, 那一層的路徑）
     pub crumb_menus: Vec<(Rect, String)>,
@@ -108,6 +110,8 @@ pub enum Hit {
     Crumb(String),
     /// 網址列某一層後面的「›」：列出那一層的子資料夾
     CrumbMenu(String),
+    /// 網址列右側的「⌄」
+    RecentFolders,
     Address,
     FilterChip,
     Button(usize),
@@ -275,6 +279,7 @@ impl App {
             right -= cw + 6.0;
         }
         lay.address = Rect::new(x + 6.0, cy - hh + 1.0, right.max(x + 120.0), cy + hh - 1.0);
+        lay.recent = Rect::new(lay.address.r - 26.0, lay.address.t + 2.0, lay.address.r - 2.0, lay.address.b - 2.0);
         match self.theme.chrome.address {
             AddressStyle::Breadcrumb => self.layout_crumbs(&mut lay),
             AddressStyle::Path => self.layout_path_crumbs(&mut lay),
@@ -357,7 +362,7 @@ impl App {
     fn layout_crumbs(&self, lay: &mut Layout) {
         let segs = path::segments(&self.tab().path);
         let inner_l = lay.address.l + 6.0;
-        let inner_r = lay.address.r - 6.0;
+        let inner_r = lay.recent.l - 2.0;
         let sep = 16.0;
         let widths: Vec<f32> = segs.iter().map(|(n, _)| self.gfx.measure(n, Font::Text) + 12.0).collect();
         // 放不下時從前面開始省略，至少保留最後一段
@@ -382,7 +387,7 @@ impl App {
     /// 每一層後面分隔的「\」點了列出那一層的子資料夾（檔案總管的「›」）；目前的資料夾與右側空白處點了進入編輯
     fn layout_path_crumbs(&self, lay: &mut Layout) {
         let path = &self.tab().path;
-        let (inner_l, inner_r) = (lay.address.l + 8.0, lay.address.r - 8.0);
+        let (inner_l, inner_r) = (lay.address.l + 8.0, lay.recent.l - 4.0);
         let (t, b) = (lay.address.t + 3.0, lay.address.b - 3.0);
         let x = |i: usize| (inner_l + self.gfx.measure(&path[..i], Font::Mono)).min(inner_r);
         let segs = path::segments(path);
@@ -523,6 +528,9 @@ impl App {
             }
             if lay.filter_chip.is_some_and(|r| r.contains(x, y)) {
                 return Hit::FilterChip;
+            }
+            if lay.recent.contains(x, y) {
+                return Hit::RecentFolders;
             }
             if let Some((_, p)) = lay.crumb_menus.iter().find(|(r, _)| r.contains(x, y)) {
                 return Hit::CrumbMenu(p.clone());
@@ -780,7 +788,7 @@ impl App {
         if self.theme.chrome.address == AddressStyle::Path {
             // 完整路徑；點一下進入編輯（與麵包屑的空白處相同）
             let a = lay.address;
-            let r = Rect::new(a.l + 8.0, a.t, a.r - 8.0, a.b);
+            let r = Rect::new(a.l + 8.0, a.t, lay.recent.l - 4.0, a.b);
             if let Some((h, _)) = lay.crumbs.iter().find(|(_, p)| self.hover == Hit::Crumb(p.clone())) {
                 g.fill_round(*h, 3.0, c.hover);
             }
@@ -794,6 +802,10 @@ impl App {
                 g.text(&tab.path, Font::Mono, r, c.text);
             }
         }
+        if self.hover == Hit::RecentFolders {
+            g.fill_round(lay.recent, 3.0, c.hover);
+        }
+        g.text(glyph::CHEVRON_DOWN_SMALL, Font::GlyphSmall, lay.recent, c.text_secondary);
         if lay.crumb_overflow {
             g.text("…", Font::Text, Rect::new(lay.address.l + 8.0, lay.address.t, lay.address.l + 28.0, lay.address.b), c.text_secondary);
         }

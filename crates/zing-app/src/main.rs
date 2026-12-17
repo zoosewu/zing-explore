@@ -34,6 +34,7 @@ mod perf;
 mod prefspage;
 mod preview;
 mod prevhost;
+mod recent;
 mod services;
 mod settings;
 mod shell;

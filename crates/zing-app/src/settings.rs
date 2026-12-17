@@ -164,6 +164,9 @@ pub struct Session {
     pub favorite_order: Vec<String>,
     /// 命令面板最近執行的命令（最新在前）
     pub palette_recent: Vec<String>,
+    /// 最近去過的資料夾（最新在前，recent.rs）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_folders: Vec<String>,
     /// 第二個以後的視窗（多視窗）；第一個視窗就是上面的欄位，舊版讀得懂
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<WindowSession>,
@@ -201,6 +204,7 @@ impl Default for Session {
             favorites: Vec::new(),
             favorite_order: Vec::new(),
             palette_recent: Vec::new(),
+            recent_folders: Vec::new(),
             windows: Vec::new(),
         }
     }

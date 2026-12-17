@@ -163,7 +163,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   寫入一條執行緒。焦點在終端機（`Focus::Terminal`）時按鍵送給殼層，只有 `terminal.*` 的快速鍵照樣作用；字元走 WM_CHAR。
   換資料夾不自動 cd（會打斷執行中的程式），`terminal.cd` 手動切換；殼層結束時窗格關閉。貼上的文字經 ShellHost（`ShellJob::PasteText`）。
 - 網址列每一層後面的「›」（完整路徑樣式是分隔的「\」，`Layout::crumb_menus`）在背景列出那一層的子資料夾
-  （`services::crumb_folders`），回來時「›」還在才開啟選單，目前路徑經過的打勾。
+  （`services::crumb_folders`），回來時「›」還在才開啟選單，目前路徑經過的打勾。網址列右端的「⌄」（`nav.recent`，recent.rs）列出最近去過的 20 個資料夾：
+  只記使用中的分頁第一次列舉成功的資料夾（打錯的路徑、背景還原的分頁不記），存在 session.toml，所有視窗共用（`Shared::Recent`）。
 - 分頁：移動一律經 `App::move_tab`（拖曳、`tab.moveleft`／`moveright`；移到別的窗格時移走唯一分頁的窗格關閉），
   關閉經 `App::close_tab`（記進 `closed_tabs` 供 `tab.reopen`）。拖曳以游標越過的分頁中線決定位置（寬度不同也不會來回跳）。
   右鍵選單的項目都是命令、對使用中的分頁動作，所以按右鍵先切換到那個分頁。拖放檔案到其他分頁上放進那個分頁的資料夾（`drop_tab`）。

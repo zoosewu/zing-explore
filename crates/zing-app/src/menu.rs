@@ -125,7 +125,8 @@ impl App {
                 key_w = key_w.max(g.measure(k, Font::Small));
             }
         }
-        let w = 32.0 + label_w + if key_w > 0.0 { key_w + 32.0 } else { 0.0 } + 28.0;
+        // 與繪製相同：項目左右各內縮 PAD，名稱在 32 之後、右側留 24（子選單的箭頭）
+        let w = PAD * 2.0 + 32.0 + label_w + if key_w > 0.0 { key_w + 32.0 } else { 0.0 } + 24.0;
         // 比視窗高時只顯示放得下的部分，其餘捲動
         let h = items.iter().map(|i| self.item_h(i)).sum::<f32>() + PAD * 2.0;
         (w.max(160.0), h.min(self.gfx.size().1 - 8.0))

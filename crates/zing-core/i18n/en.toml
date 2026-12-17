@@ -1158,3 +1158,5 @@
 "貼上剪貼簿的檔案到目前資料夾；剪貼簿上是圖片或文字時建立 .png／.txt 並進入重新命名" = "Paste the files on the clipboard into the current folder; an image or text on the clipboard becomes a .png / .txt file, ready to rename"
 "貼上的圖片" = "Pasted image"
 "貼上的文字" = "Pasted text"
+"最近去過的資料夾" = "Recent folders"
+"還沒有去過的資料夾" = "No recent folders yet"
