@@ -2,6 +2,7 @@
 //!
 //! 每個分頁記著所屬群組的編號（`groups[t]`，沒有群組是 None），同一個群組的分頁一定相鄰；
 //! 群組前面有一個標籤（名稱、顏色），收合時群組的分頁不顯示（使用中的分頁例外）。
+//! 釘選的分頁一定在最左邊（`pinned_first`），不屬於任何群組。
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,12 @@ pub fn settle(groups: &[Option<u32>], t: usize) -> Option<u32> {
     let own = groups.get(t).copied().flatten()?;
     let alone = !groups.iter().enumerate().any(|(i, g)| i != t && *g == Some(own));
     (left == Some(own) || right == Some(own) || alone).then_some(own)
+}
+
+/// 釘選的分頁移到最左邊、其餘依原本的順序：新的順序（原本的索引）；已經是這樣時是 None
+pub fn pinned_first(pinned: &[bool]) -> Option<Vec<usize>> {
+    let order: Vec<usize> = (0..pinned.len()).filter(|&i| pinned[i]).chain((0..pinned.len()).filter(|&i| !pinned[i])).collect();
+    (!order.iter().enumerate().all(|(k, &i)| k == i)).then_some(order)
 }
 
 /// 群組的分頁範圍（相鄰；沒有分頁是 None）
@@ -75,6 +82,13 @@ pub fn nearest_outside(groups: &[Option<u32>], id: u32, active: usize) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_tabs_move_to_the_left_keeping_order() {
+        assert_eq!(pinned_first(&[true, true, false]), None);
+        assert_eq!(pinned_first(&[false, false]), None);
+        assert_eq!(pinned_first(&[false, true, false, true]), Some(vec![1, 3, 0, 2]));
+    }
 
     const A: Option<u32> = Some(1);
     const B: Option<u32> = Some(2);

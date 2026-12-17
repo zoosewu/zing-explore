@@ -130,6 +130,20 @@ builtins! {
     TabPrev, TABS, Some("tab") => spec("tab.prev", &[], tr_key!("上一個分頁"), "tab.prev()");
     TabCloseothers, TABS, Some("tab") => spec("tab.closeothers", &[], tr_key!("關閉其他分頁（同一個窗格）"), "tab.closeothers()");
     TabCloseright, TABS, Some("tab") => spec("tab.closeright", &[], tr_key!("關閉右側的分頁"), "tab.closeright()");
+    TabPin, TABS, None => spec("tab.pin", &[], tr_key!("釘選或取消釘選使用中的分頁（釘選的只顯示圖示、在最左邊、要先取消釘選才能關閉）"), "tab.pin()");
+    WorkspaceOpen, TABS, None => spec(
+        "workspace.open",
+        &[tr_key!("opts? {name?: string} 沒有 name 時列出工作區")],
+        tr_key!("在新視窗開啟工作區"),
+        tr_key!("workspace.open{ name = \"專案\" }"),
+    );
+    WorkspaceSave, TABS, None => spec(
+        "workspace.save",
+        &[tr_key!("opts {name: string} 同名的取代")],
+        tr_key!("把目前視窗的窗格與分頁存成工作區"),
+        tr_key!("workspace.save{ name = \"專案\" }"),
+    );
+    WorkspaceDelete, TABS, None => spec("workspace.delete", &["opts {name: string}"], tr_key!("刪除工作區"), tr_key!("workspace.delete{ name = \"專案\" }"));
     TabReopen, TABS, Some("tab") => spec("tab.reopen", &[], tr_key!("重新開啟最近關閉的分頁"), "tab.reopen()");
     TabNewwindow, TABS, Some("tab") => spec("tab.newwindow", &[], tr_key!("把分頁移到新視窗"), "tab.newwindow()");
     TabRename, TABS, None => spec(
@@ -323,6 +337,10 @@ pub const PRESETS: &[Preset] = &[
     titled("tab.new", tr_key!("新增分頁")),
     titled("window.new", tr_key!("新增視窗")),
     titled("tab.newwindow", tr_key!("移到新視窗")),
+    titled("tab.pin", tr_key!("釘選分頁")),
+    titled("workspace.open", tr_key!("工作區")),
+    titled("workspace.save", tr_key!("儲存工作區")),
+    titled("workspace.delete", tr_key!("刪除工作區")),
     titled("tab.rename", tr_key!("重新命名分頁")),
     titled("tab.color", tr_key!("分頁顏色")),
     titled("tab.group", tr_key!("加入新群組")),

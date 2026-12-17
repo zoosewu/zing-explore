@@ -18,6 +18,8 @@ use crate::icons::IconKey;
 use crate::model::NodeKind;
 
 pub const SCROLLBAR_W: f32 = 10.0;
+/// 釘選的分頁只有圖示
+const PINNED_TAB_W: f32 = 40.0;
 /// 清單每一列左右不屬於項目的空白（點了取消選取、按右鍵是資料夾本身的選單）：選取與游標停住的底色只畫在中間，
 /// 項目填滿清單時也有地方可以點
 pub const ROW_GUTTER_L: f32 = 8.0;
@@ -431,12 +433,18 @@ impl App {
             .tabs
             .iter()
             .zip(&hidden)
-            .map(|(t, &h)| if h { 0.0 } else { (self.gfx.measure(&t.title(), Font::Text) + 52.0).clamp(90.0, 220.0) })
+            .map(|(t, &h)| match (h, t.look.pinned) {
+                (true, _) => 0.0,
+                (false, true) => PINNED_TAB_W,
+                (false, false) => (self.gfx.measure(&t.title(), Font::Text) + 52.0).clamp(90.0, 220.0),
+            })
             .collect();
-        let sum: f32 = widths.iter().sum();
-        if sum > avail && sum > 0.0 {
-            let k = avail / sum;
-            widths.iter_mut().filter(|w| **w > 0.0).for_each(|w| *w = (*w * k).max(48.0));
+        // 放不下時縮小一般的分頁（釘選的本來就只有圖示）
+        let pinned_w: f32 = pane.tabs.iter().filter(|t| t.look.pinned).map(|_| PINNED_TAB_W).sum();
+        let sum: f32 = widths.iter().sum::<f32>() - pinned_w;
+        if sum > avail - pinned_w && sum > 0.0 {
+            let k = ((avail - pinned_w) / sum).max(0.0);
+            widths.iter_mut().zip(&pane.tabs).filter(|(w, t)| **w > 0.0 && !t.look.pinned).for_each(|(w, _)| *w = (*w * k).max(48.0));
         }
         let mut x = strip.l + 4.0;
         for (t, w) in widths.into_iter().enumerate() {
@@ -446,7 +454,9 @@ impl App {
                 x += lw + 4.0;
             }
             let r = Rect::new(x, strip.t + 4.0, x + w, strip.b);
-            pl.tab_close.push(if w > 0.0 { Rect::new(r.r - 26.0, r.t + 5.0, r.r - 6.0, r.b - 5.0) } else { r });
+            // 釘選的分頁沒有關閉按鈕（寬度 0 的範圍點不到）
+            let closable = w > 0.0 && !pane.tabs[t].look.pinned;
+            pl.tab_close.push(if closable { Rect::new(r.r - 26.0, r.t + 5.0, r.r - 6.0, r.b - 5.0) } else { Rect::new(r.r, r.t, r.r, r.t) });
             pl.tabs.push(r);
             if w > 0.0 {
                 x += w + 2.0;
@@ -967,6 +977,13 @@ impl App {
             }
             if self.drop_tab == Some((p, t)) {
                 g.stroke_round(r.inset(1.0, 3.0), radius, c.accent, 2.0);
+            }
+            if pane.tabs[t].look.pinned {
+                // 只有圖示（名稱在游標停住的提示）
+                let w = g.measure(glyph::FOLDER, Font::Glyph);
+                let l = r.l + (r.w() - w) / 2.0;
+                g.text(glyph::FOLDER, Font::Glyph, Rect::new(l, r.t, r.r, r.b), c.folder);
+                continue;
             }
             let title = pane.tabs[t].title();
             let text_r = if pane.tabs.len() > 1 { pl.tab_close[t].l } else { r.r - 8.0 };

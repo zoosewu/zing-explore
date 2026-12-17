@@ -104,14 +104,38 @@ impl App {
         id
     }
 
-    /// 分頁插入或移動到 (p, t) 之後：依左右鄰居決定它的群組（`tabgroup::settle`），再整理群組
+    /// 分頁插入或移動到 (p, t) 之後：釘選的分頁排回最左邊（`tabgroup::pinned_first`），
+    /// 再依左右鄰居決定它的群組（`tabgroup::settle`；釘選的分頁不屬於群組），最後整理群組
     pub fn settle_tab(&mut self, p: usize, t: usize) {
         let Some(pane) = self.panes.get_mut(p) else { return };
+        let pinned: Vec<bool> = pane.tabs.iter().map(|x| x.look.pinned).collect();
+        let mut t = t;
+        if let Some(order) = tabgroup::pinned_first(&pinned) {
+            let mut slots: Vec<Option<crate::model::Tab>> = std::mem::take(&mut pane.tabs).into_iter().map(Some).collect();
+            pane.tabs = order.iter().filter_map(|&i| slots[i].take()).collect();
+            let at = |old: usize| order.iter().position(|&i| i == old).unwrap_or(old);
+            pane.active = at(pane.active);
+            t = at(t);
+        }
         if t < pane.tabs.len() {
             let g = tabgroup::settle(&pane.tab_groups(), t);
-            pane.tabs[t].look.group = g.filter(|id| pane.groups.iter().any(|x| x.id == *id));
+            let tab = &mut pane.tabs[t];
+            tab.look.group = g.filter(|id| !tab.look.pinned && pane.groups.iter().any(|x| x.id == *id));
         }
         self.regroup(p);
+    }
+
+    /// `tab.pin`：釘選或取消釘選使用中的分頁（釘選時離開群組）
+    pub fn tab_pin(&mut self) {
+        let p = self.active_pane;
+        let t = self.panes[p].active;
+        let look = &mut self.panes[p].tabs[t].look;
+        look.pinned = !look.pinned;
+        if look.pinned {
+            look.group = None;
+        }
+        self.settle_tab(p, t);
+        self.invalidate();
     }
 
     /// 拿掉沒有分頁的群組；分頁記著不存在的群組就清掉
@@ -144,6 +168,9 @@ impl App {
     pub fn tab_group(&mut self, id: Option<&str>) -> Result<(), String> {
         let p = self.active_pane;
         let t = self.panes[p].active;
+        if self.panes[p].tabs[t].look.pinned {
+            return Err(tr!("釘選的分頁不能加入群組").into());
+        }
         match id {
             Some(_) => {
                 let (gp, id) = self.group_target(id)?;

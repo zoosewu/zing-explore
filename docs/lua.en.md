@@ -797,6 +797,44 @@ Close tabs to the right
 tab.closeright()
 ```
 
+### `tab.pin()`
+
+Pin or unpin the active tab (pinned tabs show only an icon, stay at the left and must be unpinned before closing)
+
+```lua
+tab.pin()
+```
+
+### `workspace.open(opts?)`
+
+Open a workspace in a new window
+
+- `opts?`: {name?: string} lists the workspaces when there is no name
+
+```lua
+workspace.open{ name = "Project" }
+```
+
+### `workspace.save(opts)`
+
+Save this window's panes and tabs as a workspace
+
+- `opts`: {name: string} replaces a workspace with the same name
+
+```lua
+workspace.save{ name = "Project" }
+```
+
+### `workspace.delete(opts)`
+
+Delete workspace
+
+- `opts`: {name: string}
+
+```lua
+workspace.delete{ name = "Project" }
+```
+
 ### `tab.reopen()`
 
 Reopen the most recently closed tab

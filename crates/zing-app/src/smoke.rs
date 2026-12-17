@@ -2307,6 +2307,51 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         let d = d.clone();
         move |_, a| at(a, &d)
     }));
+    // ------------------------------------------------ 釘選分頁（tabmeta.rs）
+    v.push(step(
+        "釘選分頁：移到最左邊、只顯示圖示，關閉其他分頁時留著",
+        |_| {
+            with_app(|a| {
+                a.exec("tab.new");
+                a.exec("tab.pin");
+                a.exec("tab.new");
+                a.exec("tab.closeothers");
+            });
+        },
+        |_, a| {
+            let p = a.active_pane;
+            let pane = &a.panes[p];
+            let pinned: Vec<bool> = pane.tabs.iter().map(|t| t.look.pinned).collect();
+            expect("（釘選, 使用中）", (pinned, pane.active), (vec![true, false], 1))?;
+            let lay = a.compute_layout();
+            let pl = &lay.panes[p];
+            expect("釘選的分頁寬度", pl.tabs[0].w(), 40.0)?;
+            expect("沒有關閉按鈕", pl.tab_close[0].w(), 0.0)?;
+            if pl.tabs[1].l < pl.tabs[0].r { Err("一般的分頁和釘選的重疊".into()) } else { Ok(()) }
+        },
+    ));
+    v.push(step("截圖：釘選分頁", |_| {}, |c, _| screenshot(c, "釘選分頁")));
+    v.push(step(
+        "釘選分頁：要先取消釘選才能關閉",
+        |_| {
+            with_app(|a| {
+                a.exec("tab.prev");
+                a.exec("tab.close");
+            });
+        },
+        |_, a| {
+            expect("分頁數", a.panes[a.active_pane].tabs.len(), 2)?;
+            expect("關閉停用", a.cmd_disabled("tab.close").is_some(), true)?;
+            expect("加入群組停用", a.cmd_disabled("tab.group").is_some(), true)?;
+            a.exec("tab.pin");
+            a.exec("tab.close");
+            expect("取消釘選後關閉", a.panes[a.active_pane].tabs.len(), 1)
+        },
+    ));
+    v.push(step("釘選分頁：回到測試資料夾", |_| {}, {
+        let d = d.clone();
+        move |_, a| at(a, &d)
+    }));
     // ------------------------------------------------ 分頁群組（tabmeta.rs、zing_core::tabgroup）
     fn groups_of(a: &App) -> Vec<Option<u32>> {
         a.panes[a.active_pane].tab_groups()
@@ -6745,6 +6790,59 @@ function smoke_auto() end
             |c, a| {
                 expect("其他視窗", other_windows(c.hwnd).len(), 0)?;
                 expect("原本的視窗", a.panes.is_empty(), false)
+            },
+        )
+        .slow(),
+    );
+    // ------------------------------------------------ 工作區（workspace.rs）
+    v.push(step(
+        "工作區：把目前的視窗（兩個分頁）存成工作區",
+        |_| {
+            with_app(|a| {
+                a.exec("tab.new");
+                a.exec("workspace.save --name=冒煙測試");
+                a.exec("tab.close");
+            });
+        },
+        |_, a| {
+            let w = a.session.workspaces.iter().find(|w| w.name == "冒煙測試").ok_or("沒有存起來")?;
+            expect("分頁數", w.window.panes.iter().map(|p| p.tabs.len()).sum::<usize>(), 2)?;
+            expect("這個視窗的分頁數", a.panes[a.active_pane].tabs.len(), 1)?;
+            let menu = a.cmd_menu_item("workspace.open");
+            expect("選單中的工作區", menu.sub.first().map(|i| i.label.clone()), Some("冒煙測試".to_string()))
+        },
+    ));
+    v.push(step("工作區：沒有名稱時列出工作區", |_| with_app(|a| a.exec("workspace.open")).unwrap_or(()), |c, a| {
+        expect("選單", a.menu.is_some(), true)?;
+        screenshot(c, "工作區選單")
+    }));
+    v.push(step("工作區：關閉選單", |_| with_app(|a| a.close_menu()).unwrap_or(()), |_, a| expect("選單", a.menu.is_none(), true)));
+    v.push(
+        step("工作區：在新視窗開啟", |_| with_app(|a| a.exec("workspace.open --name=冒煙測試")).unwrap_or(()), |c, a| {
+            expect("新視窗數", other_windows(c.hwnd).len(), 1)?;
+            expect("新視窗的分頁數", probe_others(a).map(|p| p.tabs), Some(2))
+        })
+        .slow(),
+    );
+    v.push(
+        step(
+            "工作區：刪除工作區、關閉新視窗",
+            |c| {
+                with_app(|a| a.exec("workspace.delete --name=冒煙測試"));
+                for (h, _) in other_windows(c.hwnd) {
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            Some(h),
+                            windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                }
+            },
+            |c, a| {
+                expect("其他視窗", other_windows(c.hwnd).len(), 0)?;
+                expect("工作區", a.session.workspaces.len(), 0)
             },
         )
         .slow(),

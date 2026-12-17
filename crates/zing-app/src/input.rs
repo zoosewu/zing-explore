@@ -613,6 +613,7 @@ impl App {
             &[
                 "tab.new",
                 "",
+                "tab.pin",
                 "tab.rename",
                 "tab.color",
                 "tab.group",

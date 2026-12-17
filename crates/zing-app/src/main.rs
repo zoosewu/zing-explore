@@ -93,6 +93,7 @@ mod welcome;
 #[macro_use]
 extern crate zing_core;
 mod window;
+mod workspace;
 
 use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext};

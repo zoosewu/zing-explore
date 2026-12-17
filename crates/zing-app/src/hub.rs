@@ -44,6 +44,7 @@ pub struct Inherit {
     pub jobs: Vec<crate::jobs::JobInfo>,
     pub cut: crate::cut::CutMarks,
     pub recent: Vec<String>,
+    pub workspaces: Vec<crate::settings::Workspace>,
 }
 
 /// App 知道的、關於自己這個視窗的事
@@ -81,6 +82,8 @@ pub enum Shared {
     Cut(crate::cut::CutMarks),
     /// 最近去過的資料夾（recent.rs）
     Recent(Vec<String>),
+    /// 工作區（workspace.rs）
+    Workspaces(Vec<crate::settings::Workspace>),
 }
 
 /// 冒煙測試問其他視窗的狀態

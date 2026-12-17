@@ -130,6 +130,8 @@ impl App {
             "file.paste" if !clipboard_has_files() && !crate::pastedata::available() => Some(tr!("剪貼簿上沒有可以貼上的內容")),
             "file.newfolder" | "file.newfile" if in_pc => Some(tr!("「此電腦」不能建立新項目")),
             "copy --to={dest}" | "copy --move --to={dest}" | "pane.close" | "pane.focusnext" if self.panes.len() < 2 => Some(tr!("只有一個窗格")),
+            "tab.close" if tab.look.pinned => Some(tr!("釘選的分頁要先取消釘選才能關閉")),
+            "tab.group" if tab.look.pinned => Some(tr!("釘選的分頁不能加入群組")),
             "tab.closeothers" if pane.tabs.len() < 2 => Some(tr!("只有一個分頁")),
             "tab.closeright" | "tab.moveright" if pane.active + 1 >= pane.tabs.len() => Some(tr!("右側沒有分頁")),
             "tab.moveleft" if pane.active == 0 => Some(tr!("左側沒有分頁")),
@@ -158,6 +160,7 @@ impl App {
         use zing_core::folderview::ViewMode;
         let thumbs = |px: u16| tab.mode == ViewMode::Thumbnails && tab.thumb == px;
         match cmd {
+            "tab.pin" => tab.look.pinned,
             "view.sort --by=name" => tab.spec.key == zing_core::sort::SortKey::Name,
             "view.sort --by=modified" => tab.spec.key == zing_core::sort::SortKey::Modified,
             "view.sort --by=type" => tab.spec.key == zing_core::sort::SortKey::Type,
@@ -192,6 +195,10 @@ impl App {
     }
 
     pub fn cmd_menu_item(&self, cmd: &str) -> MenuItem {
+        // 工作區：展開成每個工作區、儲存、刪除
+        if cmd == "workspace.open" {
+            return self.workspace_menu_item();
+        }
         // 復原：連同要復原的作業（與檔案總管相同）
         if cmd == "file.undo"
             && let Some(what) = self.undo_label()

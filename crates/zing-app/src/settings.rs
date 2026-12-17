@@ -135,6 +135,9 @@ pub struct TabLook {
     /// 所屬的分頁群組（窗格的 `groups` 中的編號）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
+    /// 釘選：只顯示圖示、在最左邊、要先取消釘選才能關閉（tabmeta.rs）
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl TabLook {
@@ -167,6 +170,9 @@ pub struct Session {
     /// 最近去過的資料夾（最新在前，recent.rs）
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_folders: Vec<String>,
+    /// 存起來的工作區（workspace.rs）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<Workspace>,
     /// 第二個以後的視窗（多視窗）；第一個視窗就是上面的欄位，舊版讀得懂
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<WindowSession>,
@@ -205,9 +211,18 @@ impl Default for Session {
             favorite_order: Vec::new(),
             palette_recent: Vec::new(),
             recent_folders: Vec::new(),
+            workspaces: Vec::new(),
             windows: Vec::new(),
         }
     }
+}
+
+/// 工作區：一個視窗的窗格與分頁，以名稱存起來（workspace.rs）
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspace {
+    pub name: String,
+    pub window: WindowSession,
 }
 
 impl Default for WindowSession {
@@ -318,7 +333,7 @@ mod tests {
         let plain = PaneState::of([("C:/a".to_string(), TabLook::default())], 0);
         assert!(plain.looks.is_empty(), "沒有自訂就不寫");
         assert!(!toml::to_string(&plain).unwrap().contains("looks"));
-        let look = TabLook { title: "工作".into(), color: Some(zing_core::theme::Color::rgb(0x30a46c)), group: Some(3) };
+        let look = TabLook { title: "工作".into(), color: Some(zing_core::theme::Color::rgb(0x30a46c)), group: Some(3), pinned: true };
         let p = PaneState::of([("C:/a".to_string(), TabLook::default()), ("C:/b".to_string(), look.clone())], 1);
         let back: PaneState = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
         assert_eq!((back.look(0), back.look(1), back.look(5)), (TabLook::default(), look, TabLook::default()));

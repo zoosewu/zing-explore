@@ -53,6 +53,13 @@ impl App {
         match *hit {
             Hit::Nav(i) => Some((self.tip_text(&label_for(NAV[i]), NAV[i], true), lay.nav[i])),
             Hit::RecentFolders => Some((self.tip_text(tr!("最近去過的資料夾"), "nav.recent", false), lay.recent)),
+            // 釘選的分頁只有圖示：提示它的名稱與路徑
+            Hit::Tab(p, t) => {
+                let tab = self.panes.get(p)?.tabs.get(t).filter(|tab| tab.look.pinned)?;
+                let r = *lay.panes.get(p)?.tabs.get(t)?;
+                let detail = Some(tab.path.clone()).filter(|path| *path != tab.title());
+                Some((TipText { title: tab.title(), key: None, detail }, r))
+            }
             Hit::SettingsGear => Some((self.tip_text(tr!("設定"), "settings.open", false), lay.settings_btn)),
             Hit::CmdButton(k) => {
                 let bl = lay.cmdbar.as_ref()?;

@@ -581,6 +581,7 @@ impl App {
             favorite_order: self.session.favorite_order.clone(),
             palette_recent: self.palette_recent.clone(),
             recent_folders: self.session.recent_folders.clone(),
+            workspaces: self.session.workspaces.clone(),
             windows: Vec::new(),
         }
     }
@@ -670,7 +671,9 @@ impl App {
             .filter(|j| !j.is_finished())
             .map(|j| crate::jobs::JobInfo { id: j.id, title: j.title.clone(), glyph: j.glyph, ctl: j.ctl.clone() })
             .collect();
-        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone(), recent: self.session.recent_folders.clone() }
+        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone(), recent: self.session.recent_folders.clone(),
+            workspaces: self.session.workspaces.clone(),
+        }
     }
 
     /// 接手開這個視窗的視窗的復原堆疊與進行中的作業
@@ -679,6 +682,7 @@ impl App {
         self.redo_stack = inherit.redo;
         self.cut = inherit.cut;
         self.session.recent_folders = inherit.recent;
+        self.session.workspaces = inherit.workspaces;
         for j in inherit.jobs {
             self.add_job(j);
         }
@@ -753,6 +757,7 @@ impl App {
             Shared::FolderView { path, view, when } => self.folder_views.set(&path, view, when),
             Shared::Cut(marks) => self.on_shared_cut(marks),
             Shared::Recent(list) => self.on_shared_recent(list),
+            Shared::Workspaces(list) => self.on_shared_workspaces(list),
             #[cfg(feature = "smoke")]
             Shared::Probe(tx) => {
                 self.layout = self.compute_layout();
@@ -1812,6 +1817,10 @@ impl App {
             Cmd::GroupUngroup => self.group_ungroup(inv.flag("id"))?,
             Cmd::GroupNewwindow => self.group_new_window(inv.flag("id"))?,
             Cmd::TabClose => self.close_tab(p, self.panes[p].active),
+            Cmd::TabPin => self.tab_pin(),
+            Cmd::WorkspaceOpen => self.workspace_open(inv.flag("name").or_else(|| inv.positional().next()))?,
+            Cmd::WorkspaceSave => self.workspace_save(inv.flag("name").or_else(|| inv.positional().next()))?,
+            Cmd::WorkspaceDelete => self.workspace_delete(inv.flag("name").or_else(|| inv.positional().next()))?,
             Cmd::TabCloseothers | Cmd::TabCloseright => {
                 let active = self.panes[p].active;
                 // 由右往左關，前面的索引不變
@@ -2317,7 +2326,11 @@ impl App {
         self.sync_tree();
     }
 
+    /// 釘選的分頁不關（要先取消釘選）
     pub fn close_tab(&mut self, p: usize, t: usize) {
+        if self.panes[p].tabs[t].look.pinned {
+            return;
+        }
         if self.panes[p].tabs.len() <= 1 {
             if self.panes.len() > 1 {
                 self.panes.remove(p);

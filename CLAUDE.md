@@ -180,6 +180,11 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   拿掉沒有分頁的群組——新增插入分頁的地方時同步呼叫。收合的群組裡只有使用中的分頁看得到（版面中其他分頁寬度是 0，
   命中與繪製都略過）。整組移動（拖曳標籤、`group.newwindow`、拖到別的視窗）經 `tabmove::Moving::Group`，`TabDrop` 帶著
   多個分頁與群組，接手的視窗給群組新的編號（`App::new_group_id`，視窗內不重複）。
+  釘選的分頁（`look.pinned`，`tab.pin`）一定在最左邊、不屬於群組：`settle_tab` 先排好（`tabgroup::pinned_first`）；
+  只有圖示（寬度固定、沒有關閉按鈕，名稱在提示），`close_tab` 不關它（要先取消釘選）。
+  工作區（`workspace.rs`，`workspace.save`／`open`／`delete`）：目前視窗的 `WindowSession`（不含位置）以名稱存在
+  session.toml 的 `workspaces`，所有視窗共用（`Shared::Workspaces`、`Inherit`），開啟時以 `WindowInit::restore` 開新視窗；
+  選單中的 `workspace.open` 由 `cmd_menu_item` 展開成每個工作區、儲存（`{ask:}` 問名稱）、刪除 ▸。
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。

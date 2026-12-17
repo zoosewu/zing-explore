@@ -797,6 +797,44 @@ tab.closeothers()
 tab.closeright()
 ```
 
+### `tab.pin()`
+
+アクティブなタブをピン留めまたは解除（ピン留めしたタブはアイコンだけで左端に固定され、閉じるにはピン留めの解除が必要）
+
+```lua
+tab.pin()
+```
+
+### `workspace.open(opts?)`
+
+ワークスペースを新しいウィンドウで開く
+
+- `opts?`：{name?: string} name がないときはワークスペースの一覧を表示
+
+```lua
+workspace.open{ name = "プロジェクト" }
+```
+
+### `workspace.save(opts)`
+
+このウィンドウのペインとタブをワークスペースとして保存
+
+- `opts`：{name: string} 同じ名前のワークスペースは置き換える
+
+```lua
+workspace.save{ name = "プロジェクト" }
+```
+
+### `workspace.delete(opts)`
+
+ワークスペースを削除
+
+- `opts`：{name: string}
+
+```lua
+workspace.delete{ name = "プロジェクト" }
+```
+
 ### `tab.reopen()`
 
 最近閉じたタブを開き直す

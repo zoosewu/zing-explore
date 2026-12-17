@@ -17,7 +17,8 @@ cargo build --release
 
 ## Features (MVP)
 
-- Single pane + tree, can be split into several panes (`Ctrl+\`); each pane has tabs (`Ctrl+T`)
+- Single pane + tree, can be split into several panes (`Ctrl+\`); each pane has tabs (`Ctrl+T`), which can be pinned (icon only, kept at the left, must be unpinned before closing)
+- Workspaces ("⋯ → Tabs and panes → Workspaces"): save this window's panes and tabs under a name and open them later in a new window
 - Details list: name / date modified / type / size; click a column header to sort, drag column borders to resize; each folder remembers its own sort order
 - Type to filter instantly (wildcards such as `*.rs`; the IME composition window is aligned with the filter label), `Esc` clears
 - Search all drives (`Ctrl+F`): instantly search every local NTFS drive by name or path, filter by type, size and date modified, and sort (needs the NTFS index service; see "Folder sizes and search all drives" below).

@@ -797,6 +797,44 @@ tab.closeothers()
 tab.closeright()
 ```
 
+### `tab.pin()`
+
+釘選或取消釘選使用中的分頁（釘選的只顯示圖示、在最左邊、要先取消釘選才能關閉）
+
+```lua
+tab.pin()
+```
+
+### `workspace.open(opts?)`
+
+在新視窗開啟工作區
+
+- `opts?`：{name?: string} 沒有 name 時列出工作區
+
+```lua
+workspace.open{ name = "專案" }
+```
+
+### `workspace.save(opts)`
+
+把目前視窗的窗格與分頁存成工作區
+
+- `opts`：{name: string} 同名的取代
+
+```lua
+workspace.save{ name = "專案" }
+```
+
+### `workspace.delete(opts)`
+
+刪除工作區
+
+- `opts`：{name: string}
+
+```lua
+workspace.delete{ name = "專案" }
+```
+
 ### `tab.reopen()`
 
 重新開啟最近關閉的分頁
