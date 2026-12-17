@@ -947,6 +947,23 @@ impl App {
     /// 拖放進來時的目標資料夾（螢幕座標轉成 DIP 後由呼叫端傳入）
     pub fn drop_target_at(&mut self, x: f32, y: f32, ctrl: bool) -> Option<String> {
         let hit = self.fresh_hit(x, y);
+        // 停在上面一下就打開的對象（spring.rs）
+        let spring = match &hit {
+            Hit::Row(p, i) => {
+                let tab = self.panes[*p].tab();
+                let e = tab.view[*i] as usize;
+                tab.listing.entries[e].is_dir().then(|| crate::spring::Spring::Folder(*p, tab.full_path(e)))
+            }
+            Hit::TreeRow(i) | Hit::TreeArrow(i) => self
+                .tree
+                .nodes
+                .get(*i)
+                .filter(|n| !n.expanded && !matches!(n.kind, crate::model::NodeKind::FavRoot))
+                .map(|n| crate::spring::Spring::Tree(n.path.clone())),
+            Hit::Tab(p, t) | Hit::TabClose(p, t) if *t != self.panes[*p].active => Some(crate::spring::Spring::Tab(*p, *t)),
+            Hit::Crumb(path) if !path.eq_ignore_ascii_case(&self.tab().path) => Some(crate::spring::Spring::Crumb(path.clone())),
+            _ => None,
+        };
         let tab = match hit {
             Hit::Tab(p, t) | Hit::TabClose(p, t) if t != self.panes[p].active => Some((p, t)),
             _ => None,
@@ -975,6 +992,7 @@ impl App {
         let folder = folder.filter(|f| self.drag_sources.allows(f, ctrl));
         let hover = if folder.is_some() { hover } else { None };
         let tab = tab.filter(|_| folder.is_some());
+        self.spring_hover(spring.filter(|_| folder.is_some()));
         if hover != self.drop_hover || tab != self.drop_tab {
             self.drop_hover = hover;
             self.drop_tab = tab;

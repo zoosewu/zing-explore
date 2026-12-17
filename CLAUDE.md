@@ -205,6 +205,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   放置目標解析中時回報不能放，COM 在拖曳中一直呼叫 DragOver，好了就進入；拖出時按住超過拖曳距離先 `Press::DragOut`，
   解析好（`Msg::DragPidls`）還按著才開始拖曳，放開就取消。冒煙測試以 `shell::TEST_PARSE_IN_BACKGROUND` 把本機路徑當成網路路徑，
   拖出時不真的開始拖曳（`SHDoDragDrop` 看的是真實的滑鼠），改記在 `shell::TEST_DRAG_OUT`。
+  拖曳中停在資料夾（清單、樹狀列節點、其他分頁、網址列的一層）上 0.7 秒就打開它（`spring.rs`：`drop_target_at` 算出對象、
+  改變就重新計時，`TIMER_SPRING` 到了才打開；離開、放下時取消）。
   拖出的距離依系統設定（`window::past_drag_threshold`，SM_CXDRAG／SM_CYDRAG）。自己拖出的項目（`App::drag_sources`，
   `input::DragSources`）與它們底下的資料夾不是放置目標，原本所在的資料夾只有按住 Ctrl（複製）才是（與檔案總管相同）。
   zing 在背景時按下清單的項目先不啟用視窗（WM_MOUSEACTIVATE 回傳 MA_NOACTIVATE，`App::activate_on_release`）：

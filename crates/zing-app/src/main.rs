@@ -45,6 +45,7 @@ mod sidepanel;
 mod script;
 mod search;
 mod sizes;
+mod spring;
 mod tabmeta;
 mod tabmove;
 mod taskbar;

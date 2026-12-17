@@ -4056,6 +4056,61 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         )
         .slow(),
     );
+    v.push(
+        step(
+            "拖放：停在資料夾上一下就打開它",
+            {
+                let src = ctx.sub("拖放來源.txt");
+                move |c| {
+                    let (Some(target), Some(pa)) = (crate::window::drop_target(), row_pos("資料夾A")) else {
+                        c.notes.push(("spring_error", "沒有放置目標或找不到資料夾列".into()));
+                        return;
+                    };
+                    let data = {
+                        let _allow = zing_core::guard::allow_io("冒煙測試扮演拖曳來源");
+                        crate::shell::data_object(std::slice::from_ref(&src))
+                    };
+                    let Ok(data) = data else {
+                        c.notes.push(("spring_error", "無法建立資料物件".into()));
+                        return;
+                    };
+                    let s = screen_point(c.hwnd, pa);
+                    let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+                    unsafe {
+                        let _ = target.DragEnter(&data, MODIFIERKEYS_FLAGS(MK_LBUTTON.0), POINTL { x: s.x, y: s.y }, &mut eff);
+                    }
+                }
+            },
+            {
+                let dir_a = dir_a.clone();
+                move |c, a| {
+                    if let Some(e) = c.note("spring_error") {
+                        return Err(e.to_string());
+                    }
+                    at(a, &dir_a)
+                }
+            },
+        )
+        .slow(),
+    );
+    v.push(step(
+        "拖放：離開後回到原本的資料夾",
+        |_| {
+            if let Some(target) = crate::window::drop_target() {
+                unsafe {
+                    let _ = target.DragLeave();
+                }
+            }
+            exec("nav.back");
+        },
+        {
+            let d = d.clone();
+            move |_, a| {
+                expect("停住的對象", a.spring.clone(), None)?;
+                at(a, &d)
+            }
+        },
+    ));
     v.push(step("背景拖出：列會延後啟用；略過來源與原資料夾，Ctrl 可複製回原處", |_| {}, |_, a| {
         let pane = a.active_pane;
         let layout = a.compute_layout();

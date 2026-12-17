@@ -802,6 +802,7 @@ fn run_modal(hwnd: HWND, modal: Modal) {
                 a.drag_sources = Default::default();
                 a.drop_hover = None;
                 a.drop_tab = None;
+                a.spring_hover(None);
                 a.invalidate();
             });
         }
@@ -917,6 +918,7 @@ fn drop_hover(pt: Option<POINT>) {
         with_app(|a| {
             a.drop_hover = None;
             a.drop_tab = None;
+            a.spring_hover(None);
             a.invalidate();
         });
     }
@@ -1277,6 +1279,9 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                 }
                 crate::app::TIMER_SESSION => {
                     with_app(|a| a.on_session_timer());
+                }
+                crate::app::TIMER_SPRING => {
+                    with_app(|a| a.spring_fire());
                 }
                 crate::app::TIMER_SCRIPT_RELOAD => {
                     with_app(|a| a.on_script_reload_timer());

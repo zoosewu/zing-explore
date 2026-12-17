@@ -65,6 +65,8 @@ pub const TIMER_SCRIPT_RELOAD: usize = 17;
 pub const TIMER_UPDATE: usize = 18;
 /// 畫面變動後停一下，工作階段有改變就送出（`App::session_maybe_changed`）
 pub const TIMER_SESSION: usize = 19;
+/// 拖曳中停在資料夾上一下就打開（spring.rs）
+pub const TIMER_SPRING: usize = 20;
 /// 畫面變動後多久比對一次工作階段
 const SESSION_DELAY_MS: u32 = 2000;
 
@@ -267,6 +269,8 @@ pub struct App {
     pub drop_hover: Option<(usize, Option<usize>)>,
     /// 拖放進來時游標所在的分頁（使用中的分頁以外；放到那個分頁的資料夾）
     pub drop_tab: Option<(usize, usize)>,
+    /// 拖曳中游標下、停一下就打開的對象（spring.rs）
+    pub spring: Option<crate::spring::Spring>,
     pub edit: Option<Edit>,
     pub modal: Option<Modal>,
     pub palette: Option<Palette>,
@@ -463,6 +467,7 @@ impl App {
             status_log: Default::default(),
             drop_hover: None,
             drop_tab: None,
+            spring: None,
             edit: None,
             modal: None,
             palette: None,
