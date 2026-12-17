@@ -11,6 +11,7 @@ mod cmdbaredit;
 mod compare;
 mod confirm;
 mod ctxmenu;
+mod cut;
 mod defaultapp;
 mod edit;
 mod gfx;

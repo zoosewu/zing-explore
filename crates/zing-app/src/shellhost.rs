@@ -56,6 +56,8 @@ pub enum ShellJob {
         ctrl: bool,
     },
     SetClipboard { paths: Vec<String>, cut: bool },
+    /// 剪貼簿改變了：上次剪下的還在剪貼簿上嗎？不在就送 `Msg::CutCleared`（cut.rs）
+    CheckCut,
     /// 純文字（例如複製路徑）
     /// `status` 為空時不顯示訊息；`reply` 收到是否成功（Lua 的 clipboard()）
     SetText { text: String, status: String, reply: Option<SyncSender<bool>> },
@@ -96,6 +98,8 @@ thread_local! {
     static PREPARE_OPTS: RefCell<(SlowPolicy, bool)> = const { RefCell::new((SlowPolicy { hide: true, allow: Vec::new() }, false)) };
     /// 已載入的第三方擴充功能，等使用者在精簡選單中選擇
     static EXTS: RefCell<Option<LoadedExts>> = const { RefCell::new(None) };
+    /// 上次剪下時放上剪貼簿的資料物件
+    static CUT: RefCell<Option<windows::Win32::System::Com::IDataObject>> = const { RefCell::new(None) };
 }
 
 /// 已載入的第三方擴充功能與它們對應的（項目, 資料夾）
@@ -427,7 +431,13 @@ fn run_job(job: ShellJob) {
             }
         }
         ShellJob::SetClipboard { paths, cut } => match shell::set_clipboard(&paths, cut) {
-            Ok(()) => n.status(if cut { tr!("已剪下 {n} 個項目", n = paths.len()) } else { tr!("已複製 {n} 個項目", n = paths.len()) }, false),
+            Ok(obj) => {
+                n.status(if cut { tr!("已剪下 {n} 個項目", n = paths.len()) } else { tr!("已複製 {n} 個項目", n = paths.len()) }, false);
+                CUT.with(|c| *c.borrow_mut() = cut.then_some(obj));
+                if cut {
+                    n.send(Msg::CutMarked { paths });
+                }
+            }
             Err(e) => n.status(tr!("無法存取剪貼簿：{e}", e = e.message()), true),
         },
         ShellJob::SetText { text, status, reply } => {
@@ -456,6 +466,20 @@ fn run_job(job: ShellJob) {
             _ => n.status(tr!("剪貼簿上沒有文字"), true),
         },
         ShellJob::Properties { paths } => shell::properties(host, &paths),
+        ShellJob::CheckCut => {
+            // 主機換過（前一個卡住）就不知道了：當成不在
+            let gone = CUT.with(|c| {
+                let mut c = c.borrow_mut();
+                let gone = !c.as_ref().is_some_and(shell::is_current_clipboard);
+                if gone {
+                    *c = None;
+                }
+                gone
+            });
+            if gone {
+                n.send(Msg::CutCleared);
+            }
+        }
         ShellJob::Flush(ack) => {
             unsafe {
                 let _ = OleFlushClipboard();

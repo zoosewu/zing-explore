@@ -740,8 +740,8 @@ fn hglobal_format(cf: u16) -> FORMATETC {
     FORMATETC { cfFormat: cf, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 }
 }
 
-/// 把檔案放上剪貼簿（與檔案總管互通）。`cut` 為剪下。
-pub fn set_clipboard(paths: &[String], cut: bool) -> Result<()> {
+/// 把檔案放上剪貼簿（與檔案總管互通）。`cut` 為剪下。回傳放上去的資料物件（判斷剪貼簿是否還是它，`is_current_clipboard`）
+pub fn set_clipboard(paths: &[String], cut: bool) -> Result<IDataObject> {
     let obj = data_object(paths)?;
     unsafe {
         let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
@@ -757,8 +757,19 @@ pub fn set_clipboard(paths: &[String], cut: bool) -> Result<()> {
             pUnkForRelease: std::mem::ManuallyDrop::new(None),
         };
         obj.SetData(&hglobal_format(preferred_drop_effect_format()), &medium, true)?;
-        OleSetClipboard(&obj)
+        OleSetClipboard(&obj)?;
+        Ok(obj)
     }
+}
+
+/// 剪貼簿上的還是 `obj`（`set_clipboard` 的結果；在放上去的執行緒呼叫）。
+/// windows-rs 的版本把 S_FALSE（不是）當成成功，所以自己宣告
+pub fn is_current_clipboard(obj: &IDataObject) -> bool {
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn OleIsCurrentClipboard(obj: *mut std::ffi::c_void) -> windows::core::HRESULT;
+    }
+    unsafe { OleIsCurrentClipboard(windows::core::Interface::as_raw(obj)) == windows::Win32::Foundation::S_OK }
 }
 
 pub fn clear_clipboard() {

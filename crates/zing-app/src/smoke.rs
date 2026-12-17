@@ -3133,10 +3133,30 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         expect("沒有選取", a.tab().selected_entries().len(), 0)?;
         expect("子選單", m.levels.get(1).is_some_and(|l| l.items.iter().any(|i| i.label == "資料夾")), true)
     }));
-    v.push(step("右鍵選單：Esc 關閉", |c| {
-        key(c, "", VK_ESCAPE);
-        key(c, "", VK_ESCAPE);
-    }, |_, a| expect("關閉", a.menu.is_none(), true)));
+    v.push(
+        step("右鍵選單：「新增 › 資料夾」建立並進入命名", |c| {
+            if let Some(p) = with_app(|a| path::join(&a.tab().path, "新增資料夾")) {
+                c.notes.push(("menu_new_folder", p));
+            }
+            click(c, "", menu_item_pos(1, "資料夾"));
+        }, |c, a| {
+            expect("選單關閉", a.menu.is_none(), true)?;
+            let p = c.note("menu_new_folder").ok_or("沒有記下路徑")?.to_string();
+            match &a.edit {
+                Some(e) if matches!(&e.kind, EditKind::Rename { path, .. } if path.eq_ignore_ascii_case(&p)) => Ok(()),
+                _ => Err(format!("重新命名框沒有出現（{}）", if exists(&p) { "磁碟上有新資料夾" } else { "磁碟上沒有新資料夾" })),
+            }
+        })
+        .slow(),
+    );
+    v.push(step("右鍵選單：Esc 取消命名並移除新資料夾", |c| {
+        if let Some(e) = edit_hwnd() {
+            key_to(e, "", VK_ESCAPE);
+        }
+        if let Some(p) = c.note("menu_new_folder").map(str::to_string) {
+            let _ = harness_io(|| std::fs::remove_dir(&p));
+        }
+    }, |_, a| expect("編輯結束", a.edit.is_none(), true)));
     // 樹狀列：目前資料夾的節點（展開到目前資料夾後一定看得到）
     let cur_node = |a: &App| a.tree.nodes.iter().position(|n| n.kind == crate::model::NodeKind::Folder && n.path.eq_ignore_ascii_case(&a.tab().path));
     let cur_node_pos = move || {
@@ -6211,6 +6231,23 @@ function smoke_auto() end
         })
         .slow(),
     );
+    // 檔案的剪下會改掉使用者的剪貼簿（沒有測試標記，結束時不還原），所以直接送出剪下完成的訊息
+    v.push(step(
+        "剪下：剪下的項目畫成半透明",
+        |c| {
+            let first = with_app(|a| a.tab().view.first().map(|&e| a.tab().full_path(e as usize))).flatten();
+            if let Some(p) = first {
+                c.notes.push(("cut_item", p.clone()));
+                with_app(|a| a.on_service_msg(crate::services::Msg::CutMarked { paths: vec![p] }));
+            }
+        },
+        |c, a| {
+            let p = c.note("cut_item").ok_or("清單是空的")?;
+            expect("剪下", a.cut.contains(p), true)?;
+            expect("資料夾", a.cut.in_dir(&a.tab().path).is_some(), true)
+        },
+    ));
+    v.push(step("截圖：剪下的項目", |_| {}, |c, _| screenshot(c, "剪下的項目")));
     v.push(
         step(
             "剪貼簿：複製路徑（選取的項目）",
@@ -6235,6 +6272,7 @@ function smoke_auto() end
         )
         .slow(),
     );
+    v.push(step("剪下：剪貼簿換掉後不再半透明", |_| {}, |_, a| expect("剪下的項目", a.cut.is_empty(), true)).slow());
     v.push(
         step("Lua：go() 與 on_navigate 事件", |_| exec("smoke_go"), {
             let dir_a = dir_a.clone();

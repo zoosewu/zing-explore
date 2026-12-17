@@ -939,6 +939,10 @@ fn set_window_icons(hwnd: HWND) {
 /// 第一幀之後才做的初始化：OLE（剪貼簿、拖放）、視窗圖示，不影響啟動時間
 fn deferred_init(hwnd: HWND) {
     set_window_icons(hwnd);
+    // 剪貼簿換掉時取消剪下項目的半透明（cut.rs）；視窗結束時系統自動移除
+    unsafe {
+        let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
+    }
     with_app(|a| {
         a.load_size_cache();
         a.load_folder_views();
@@ -1232,6 +1236,10 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             with_app(|a| a.finish_edit(wparam.0 == 1, HWND(lparam.0 as _)));
             Some(LRESULT(0))
         }
+        WM_CLIPBOARDUPDATE => {
+            with_app(|a| a.on_clipboard_update());
+            Some(LRESULT(0))
+        }
         WM_APP_DEFERRED_INIT => {
             deferred_init(hwnd);
             Some(LRESULT(0))
@@ -1412,6 +1420,7 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             with_app(|a| {
                 // 沒經過 WM_CLOSE 就結束的視窗也要算關閉了
                 a.begin_close();
+                a.clear_cut();
                 crate::hub::unregister(a.win.id);
                 a.shell_host.shutdown();
                 if let Some(h) = a.shell_windows.take() {

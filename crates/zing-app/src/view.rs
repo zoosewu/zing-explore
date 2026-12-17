@@ -5,6 +5,7 @@
 
 use zing_core::config::TreeSide;
 use zing_core::format;
+use crate::cut::CutMarks;
 use zing_core::path;
 use zing_core::sort::SortKey;
 use zing_core::folderview::ViewMode;
@@ -887,13 +888,14 @@ impl App {
                 _ => None,
             };
             let icon_r = Rect::new(x + 18.0, y, x + 40.0, y + rh);
-            let drawn = key.and_then(|k| self.icons.get(k)).is_some_and(|id| g.icon(id, &self.icons, icon_r, 1.0));
+            let cut = n.kind == NodeKind::Folder && self.cut.contains(&n.path);
+            let drawn = key.and_then(|k| self.icons.get(k)).is_some_and(|id| g.icon(id, &self.icons, icon_r, if cut { 0.5 } else { 1.0 }));
             if !drawn {
                 g.text(icon, Font::Glyph, icon_r, icol);
             }
             let font = if header { Font::Bold } else { Font::Text };
             let label = if n.loading { format!("{}…", n.name) } else { n.name.clone() };
-            let text_col = if is_current && self.focus == Focus::Tree { c.selection_text } else { c.text };
+            let text_col = if is_current && self.focus == Focus::Tree { c.selection_text } else if cut { c.text_secondary } else { c.text };
             g.text(&label, font, Rect::new(x + 44.0, y, row.r - 4.0, y + rh), text_col);
         }
         g.pop_clip();
@@ -1018,6 +1020,7 @@ impl App {
         let list_focused = active_pane && self.focus == Focus::List;
         let drop_row = self.drop_hover.filter(|(dp, _)| *dp == p).and_then(|(_, r)| r);
         let size_key = crate::sizes::key(&tab.path);
+        let cut = self.cut.in_dir(&tab.path);
         let grid = self.grid(p, list);
         if let Some(gr) = &grid {
             self.paint_grid(p, list, gr, list_focused, drop_row);
@@ -1055,7 +1058,9 @@ impl App {
             }
             let name = tab.listing.name(e);
             let dir = entry.is_dir();
-            let mut text_col = if entry.is_hidden() { c.text_secondary } else { c.text };
+            // 隱藏檔與剪下的項目（cut.rs）畫得淡一些，與檔案總管相同
+            let dimmed = entry.is_hidden() || (cut.is_some() && CutMarks::has(cut, &tab.listing.name_string(e)));
+            let mut text_col = if dimmed { c.text_secondary } else { c.text };
             if !dir
                 && let Some((_, col)) = self.rules.iter().find(|(pat, _)| pat.matches(name)) {
                     text_col = *col;
@@ -1067,7 +1072,7 @@ impl App {
             let (nl, nr) = pl.cols[0];
             // 系統圖示；尚未載入時先畫字型圖示
             let icon_r = Rect::new(nl + 8.0, y, nl + 32.0, y + rh);
-            let opacity = if entry.is_hidden() { 0.5 } else { 1.0 };
+            let opacity = if dimmed { 0.5 } else { 1.0 };
             let key = IconKey::for_entry(&tab.path, &tab.listing, e);
             if !self.icons.get(key).is_some_and(|id| g.icon(id, &self.icons, icon_r, opacity)) {
                 g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, icon_r, if dir { c.folder } else { c.text_secondary });
@@ -1149,6 +1154,7 @@ impl App {
         let tab = self.panes[p].tab();
         let radius = self.theme.metrics.radius;
         let px = crate::thumbs::bucket(gr.thumb * g.scale());
+        let cut = self.cut.in_dir(&tab.path);
         let renaming = match self.edit.as_ref().map(|e| &e.kind) {
             Some(crate::edit::EditKind::Rename { path, .. }) => Some(path.as_str()),
             _ => None,
@@ -1179,7 +1185,8 @@ impl App {
             let tb = gr.thumb_box(cell);
             let boxr = at(tb.x, tb.y, tb.w, tb.h);
             let dir = entry.is_dir();
-            let opacity = if entry.is_hidden() { 0.5 } else { 1.0 };
+            let dimmed = entry.is_hidden() || (cut.is_some() && CutMarks::has(cut, &tab.listing.name_string(e)));
+            let opacity = if dimmed { 0.5 } else { 1.0 };
             let full = if tab.path.is_empty() { tab.listing.name_string(e) } else { tab.full_path(e) };
             let stamp = crate::thumbs::stamp(entry);
             let drawn = self.thumbs.get(&full, dir, px, stamp).is_some_and(|id| g.thumb(id, &self.thumbs, boxr, opacity));
@@ -1195,7 +1202,7 @@ impl App {
             }
             let cap = gr.caption(cell);
             let capr = at(cap.x, cap.y, cap.w, cap.h);
-            let col = if on_selection { c.selection_text } else if entry.is_hidden() { c.text_secondary } else { c.text };
+            let col = if on_selection { c.selection_text } else if dimmed { c.text_secondary } else { c.text };
             g.push_clip(capr);
             g.text_w(tab.listing.name(e), Font::Caption, capr, col);
             g.pop_clip();

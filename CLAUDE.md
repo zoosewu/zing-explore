@@ -180,6 +180,9 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。
+- 剪下的項目畫成半透明（與隱藏檔相同），直到剪貼簿換掉為止（`cut.rs`：剪貼簿改變時剪下的視窗請它的 ShellHost 以
+  `OleIsCurrentClipboard` 確認資料物件還在；不比對剪貼簿序號，其他程式讀取延遲產生的格式時序號也會變；經 `Shared::Cut`、
+  `Inherit` 讓每個視窗一致）。
 - 右鍵選單、內容對話方塊、剪貼簿一律交給 `ShellHost`（shellhost.rs）：獨立的 STA 執行緒，UI 只送請求不等待，結果以訊息送回。主機忙碌超過 3 秒時下一個請求會改用新主機。
   右鍵選單最慢的是 `QueryContextMenu`（Windows 查詢動詞，文字檔約 200 ms；第一次載入擴充功能可達數秒），所以游標在清單停住 150 ms
   就送 `ShellJob::Prepare` 先建好（`shell::prepare_menu`），按下右鍵時項目相同、剪貼簿序號沒變、沒按 Shift 就直接顯示（`show_menu`）。

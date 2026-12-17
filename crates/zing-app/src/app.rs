@@ -254,6 +254,10 @@ pub struct App {
     pub press: Option<Press>,
     pub activate_on_release: bool,
     pub drag_sources: crate::input::DragSources,
+    /// 剪下的項目（畫成半透明，cut.rs）
+    pub(crate) cut: crate::cut::CutMarks,
+    /// `cut` 是這個視窗剪下的（資料物件在這個視窗的 ShellHost）
+    pub(crate) cut_here: bool,
     /// 拖放進來時游標所在的窗格與列（列為 None 表示放到目前資料夾）
     pub drop_hover: Option<(usize, Option<usize>)>,
     /// 拖放進來時游標所在的分頁（使用中的分頁以外；放到那個分頁的資料夾）
@@ -447,6 +451,8 @@ impl App {
             press: None,
             activate_on_release: false,
             drag_sources: Default::default(),
+            cut: Default::default(),
+            cut_here: false,
             drop_hover: None,
             drop_tab: None,
             edit: None,
@@ -650,13 +656,14 @@ impl App {
             .filter(|j| !j.is_finished())
             .map(|j| crate::jobs::JobInfo { id: j.id, title: j.title.clone(), glyph: j.glyph, ctl: j.ctl.clone() })
             .collect();
-        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs }
+        crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone() }
     }
 
     /// 接手開這個視窗的視窗的復原堆疊與進行中的作業
     pub fn inherit(&mut self, inherit: crate::hub::Inherit) {
         self.undo_stack = inherit.undo;
         self.redo_stack = inherit.redo;
+        self.cut = inherit.cut;
         for j in inherit.jobs {
             self.add_job(j);
         }
@@ -729,6 +736,7 @@ impl App {
             Shared::FilesChanged { dirs } => self.on_dirs_changed(&dirs, None),
             Shared::Undo(event) => self.on_undo_event(event),
             Shared::FolderView { path, view, when } => self.folder_views.set(&path, view, when),
+            Shared::Cut(marks) => self.on_shared_cut(marks),
             #[cfg(feature = "smoke")]
             Shared::Probe(tx) => {
                 self.layout = self.compute_layout();
@@ -1410,6 +1418,8 @@ impl App {
             Msg::ShellOpen(path) => self.open_folder(path),
             Msg::ShellSelect { path, rename } => self.select_from_outside(path, rename),
             Msg::Paste { sources, dest, cut } => self.submit_op(FileOp::Transfer { sources, dest, mov: cut }),
+            Msg::CutMarked { paths } => self.on_cut_marked(&paths),
+            Msg::CutCleared => self.clear_cut(),
             Msg::ConfigLoaded { mut config, theme, warnings } => {
                 if self.isolated {
                     config.language = self.config.language;

@@ -83,6 +83,10 @@ pub enum Msg {
     MenuExtensions { items: Vec<String>, folder: String, menus: Vec<crate::shellext::ExtMenu>, hidden: Vec<String> },
     /// 剪貼簿上的檔案已讀出，交給檔案作業佇列
     Paste { sources: Vec<String>, dest: String, cut: bool },
+    /// 剪下的項目已放上剪貼簿（`cut.rs`）
+    CutMarked { paths: Vec<String> },
+    /// 剪下的項目已不在剪貼簿上
+    CutCleared,
     /// 背景重新讀取的設定與主題
     /// 重新讀取的設定；`theme` 為 None 時主題不變（其他視窗改了快速鍵、命令列的檔案）
     ConfigLoaded { config: Box<zing_core::config::Config>, theme: Option<zing_core::theme::Theme>, warnings: Vec<String> },
