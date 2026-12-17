@@ -458,6 +458,7 @@ impl App {
             Hit::JobsClear => self.jobs_clear(),
             Hit::JobsClose | Hit::JobsIndicator => self.jobs_toggle(),
             Hit::Banner(k) => self.banner_click(k),
+            Hit::OfflineRetry(p) => self.offline_retry(p),
             Hit::None | Hit::PaletteRow(_) | Hit::Palette | Hit::JobsPanel | Hit::BannerBar => {}
             // 右側面板的命中在 match 之前已交給 side_click
             _ => {}

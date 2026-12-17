@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::Storage::FileSystem::{
     FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchLimitToDirectories, FindExSearchNameMatch,
     FindFirstFileExW, FindNextFileW, GetLogicalDriveStringsW, WIN32_FIND_DATAW,
@@ -21,6 +21,8 @@ pub enum EnumError {
     Cancelled,
     NotFound,
     AccessDenied,
+    /// 網路位置連不上（伺服器關機、網路中斷、VPN 沒連）
+    Offline,
     Other(String),
 }
 
@@ -30,6 +32,7 @@ impl std::fmt::Display for EnumError {
             Self::Cancelled => f.write_str(tr!("已取消")),
             Self::NotFound => f.write_str(tr!("找不到這個資料夾")),
             Self::AccessDenied => f.write_str(tr!("沒有存取權限")),
+            Self::Offline => f.write_str(tr!("無法連線到這個網路位置")),
             Self::Other(m) => f.write_str(m),
         }
     }
@@ -121,12 +124,18 @@ fn push(listing: &mut Listing, d: &WIN32_FIND_DATAW, dirs_only: bool) {
     listing.push(name, attrs, size, modified);
 }
 
+/// 網路位置連不上的錯誤碼：ERROR_REM_NOT_LIST、BAD_NETPATH、DEV_NOT_EXIST、UNEXP_NET_ERR、NETNAME_DELETED、
+/// BAD_NET_NAME、SEM_TIMEOUT、NO_NET_OR_BAD_PATH、NETWORK_UNREACHABLE、HOST_UNREACHABLE、CONNECTION_ABORTED、NOT_CONNECTED
+const NETWORK_ERRORS: [u32; 12] = [51, 53, 55, 59, 64, 67, 121, 1222, 1231, 1232, 1236, 2250];
+
 fn map_err(e: windows::core::Error) -> EnumError {
     let code = e.code();
     if code == ERROR_PATH_NOT_FOUND.to_hresult() {
         EnumError::NotFound
     } else if code == ERROR_ACCESS_DENIED.to_hresult() {
         EnumError::AccessDenied
+    } else if NETWORK_ERRORS.iter().any(|&n| code == WIN32_ERROR(n).to_hresult()) {
+        EnumError::Offline
     } else {
         EnumError::Other(e.message())
     }

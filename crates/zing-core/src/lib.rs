@@ -22,6 +22,7 @@ pub mod keyedit;
 pub mod keymap;
 pub mod listing;
 pub mod namequery;
+pub mod offline;
 pub mod ntfs;
 pub mod palette;
 pub mod path;

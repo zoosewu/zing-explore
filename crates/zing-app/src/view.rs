@@ -46,6 +46,8 @@ pub struct PaneLayout {
     /// 群組的標籤：（群組編號, 位置），在群組的第一個分頁前面
     pub labels: Vec<(u32, Rect)>,
     pub tab_new: Rect,
+    /// 顯示網路位置上次看到的內容時，分頁列下方的一列（整列, 「重試」；offline.rs）
+    pub offline: Option<(Rect, Rect)>,
     pub header: Rect,
     /// 各欄的左右邊界：名稱、修改日期、類型、大小、佔比（關閉或收起的欄寬度是 0）
     pub cols: [(f32, f32); 5],
@@ -206,6 +208,8 @@ pub enum Hit {
     /// 新版本的橫幅：第幾個目標（按鈕，最後可能是 ✕）、橫幅的其他位置
     Banner(usize),
     BannerBar,
+    /// 顯示網路位置上次看到的內容時的「重試」（offline.rs）
+    OfflineRetry(usize),
 }
 
 /// `App::frame` 怎麼畫
@@ -467,7 +471,13 @@ impl App {
         let rh = self.row_h();
         // 縮圖檢視沒有欄位標題（依 Ctrl+1–4 排序）
         let header_h = if pane.tab().mode == ViewMode::Thumbnails { 0.0 } else { rh };
-        pl.header = Rect::new(area.l, strip.b, area.r, strip.b + header_h);
+        let mut top = strip.b;
+        if pane.tab().offline.is_some() {
+            let bar = Rect::new(area.l, top, area.r, top + self.banner_height());
+            pl.offline = Some((bar, self.offline_retry_rect(bar, pane.tab())));
+            top = bar.b;
+        }
+        pl.header = Rect::new(area.l, top, area.r, top + header_h);
         pl.list = Rect::new(area.l, pl.header.b, area.r, area.b);
         pl.scrollbar = Rect::new(area.r - SCROLLBAR_W, pl.list.t, area.r, pl.list.b);
         let (content_l, content_r) = (area.l + ROW_GUTTER_L, area.r - SCROLLBAR_W - ROW_GUTTER_R);
@@ -612,6 +622,11 @@ impl App {
                     return Hit::TabNew(p);
                 }
                 return Hit::TabStrip(p);
+            }
+            if let Some((bar, retry)) = pl.offline
+                && bar.contains(x, y)
+            {
+                return if retry.contains(x, y) { Hit::OfflineRetry(p) } else { Hit::None };
             }
             if pl.header.contains(x, y) {
                 for c in 0..5 {
@@ -1012,6 +1027,7 @@ impl App {
         if self.glass {
             g.fill(Rect::new(pl.area.l, pl.strip.b, pl.area.r, pl.area.b), c.background);
         }
+        self.paint_offline(p, pl);
         // 欄位標題（縮圖檢視沒有）
         let has_header = pl.header.h() > 0.0;
         if has_header {

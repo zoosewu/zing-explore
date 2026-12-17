@@ -167,6 +167,11 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 網址列每一層後面的「›」（完整路徑樣式是分隔的「\」，`Layout::crumb_menus`）在背景列出那一層的子資料夾
   （`services::crumb_folders`），回來時「›」還在才開啟選單，目前路徑經過的打勾。網址列右端的「⌄」（`nav.recent`，recent.rs）列出最近去過的 20 個資料夾：
   只記使用中的分頁第一次列舉成功的資料夾（打錯的路徑、背景還原的分頁不記），存在 session.toml，所有視窗共用（`Shared::Recent`）。
+- 網路位置離線（`offline.rs`，格式在 `zing_core::offline`）：UNC 與網路磁碟機列舉成功就記下內容（整個程序共用的記憶體＋
+  `%LOCALAPPDATA%\zing-explore\offline\`，隔離模式只用記憶體）。`load_dir` 超過 1.5 秒沒有結果就先送 `Msg::Cached`
+  （「正在連線」），連不上（`EnumError::Offline`，網路類的 Win32 錯誤）且有記錄時送確認的 `Msg::Cached`，不當成錯誤；
+  採用與否只在 `Tab::accept_cached`，其他錯誤會拿掉先顯示的內容。窗格的分頁列下方一列顯示看到的時間與「重試」
+  （`PaneLayout::offline`）。冒煙測試以 `offline::TEST_NETWORK`／`TEST_DOWN` 模擬。
 - 分頁：移動一律經 `App::move_tab`（拖曳、`tab.moveleft`／`moveright`；移到別的窗格時移走唯一分頁的窗格關閉），
   關閉經 `App::close_tab`（記進 `closed_tabs` 供 `tab.reopen`）。拖曳以游標越過的分頁中線決定位置（寬度不同也不會來回跳）。
   右鍵選單的項目都是命令、對使用中的分頁動作，所以按右鍵先切換到那個分頁。拖放檔案到其他分頁上放進那個分頁的資料夾（`drop_tab`）。
@@ -388,6 +393,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
     `folders.tsv`（每個資料夾的檢視設定，最多 5,000 個，見 `views.rs`、`zing_core::folderview`；沒有記錄的用設定的預設 `App::view_for`）、
     `thumbs\`（外部命令產生的縮圖 PNG，上限 256 MB，見 `thumbs.rs`；Windows 的縮圖只放記憶體，所有視窗合計上限 64 MB）、
     `custom-thumbs\`（手動指定的縮圖，檔名是「磁碟區序號-NTFS 檔案 ID」：鍵只在這台電腦有意義，所以不放在程式旁）、
+    `offline\`（網路位置上次看到的資料夾內容，最多 200 個，見 `offline.rs`）、
     `slow-menu-extensions.tsv`（讓右鍵選單變慢的第三方擴充功能，7 天後失效重新量，見 `shellext.rs`）、
     `update.json`（上次成功檢查的時間、當時的最新版、略過的 主.次，`zoo_update::UpdateState`，見 `update.rs`）、
     `projects\`（「關於」頁的作者的其他專案與封面，一天內沿用，見 `about.rs`）、

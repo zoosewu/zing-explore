@@ -2079,6 +2079,75 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         move |_, a| at(a, &dir_b)
     }));
     v.push(step(
+        "網路位置：列舉成功就記下內容",
+        {
+            let dir_b = dir_b.clone();
+            move |_| {
+                *crate::offline::TEST_NETWORK.lock().unwrap() = Some(dir_b.clone());
+                exec("nav.refresh");
+            }
+        },
+        {
+            let dir_b = dir_b.clone();
+            move |_, a| {
+                let tab = a.panes[a.active_pane].tab();
+                if tab.is_loading() {
+                    return Err("還在載入".into());
+                }
+                let (_, saved) = crate::offline::recall(&dir_b).ok_or("沒有記下內容")?;
+                expect("記下的項目數", saved.len(), tab.listing.len())
+            }
+        },
+    ));
+    v.push(step(
+        "網路位置：連不上時留著上次看到的內容，可以重試",
+        |_| {
+            crate::offline::TEST_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+            exec("nav.refresh");
+        },
+        |_, a| {
+            let p = a.active_pane;
+            let tab = a.panes[p].tab();
+            expect("連不上", tab.offline.map(|o| o.confirmed), Some(true))?;
+            expect("錯誤", tab.error.clone(), None)?;
+            if tab.view.is_empty() {
+                return Err("沒有顯示上次看到的內容".into());
+            }
+            let (_, retry) = a.compute_layout().panes[p].offline.ok_or("沒有離線的列")?;
+            expect("有「重試」", retry.w() > 0.0, true)
+        },
+    ));
+    v.push(step("截圖：網路位置離線", |_| {}, |c, _| screenshot(c, "網路位置離線")));
+    v.push(step(
+        "網路位置：連上之後「重試」就換成真的內容",
+        |c| {
+            crate::offline::TEST_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+            let at = with_app(|a| {
+                let (_, r) = a.compute_layout().panes[a.active_pane].offline?;
+                Some(((r.l + r.r) / 2.0, (r.t + r.b) / 2.0))
+            })
+            .flatten();
+            click(c, "", at);
+        },
+        |_, a| {
+            let tab = a.panes[a.active_pane].tab();
+            expect("載入中", tab.is_loading(), false)?;
+            expect("離線", tab.offline.is_none(), true)?;
+            expect("離線的列", a.compute_layout().panes[a.active_pane].offline.is_none(), true)
+        },
+    ));
+    v.push(step(
+        "網路位置：還原",
+        |_| *crate::offline::TEST_NETWORK.lock().unwrap() = None,
+        {
+            let dir_b = dir_b.clone();
+            move |_, a| {
+                expect("網路位置", crate::offline::is_network(&dir_b), false)?;
+                at(a, &dir_b)
+            }
+        },
+    ));
+    v.push(step(
         "選單：項目比視窗高時以滾輪、方向鍵捲動",
         |c| {
             with_app(|a| {

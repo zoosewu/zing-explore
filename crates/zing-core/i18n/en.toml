@@ -1181,3 +1181,6 @@
 'workspace.delete{ name = "專案" }' = 'workspace.delete{ name = "Project" }'
 'workspace.open{ name = "專案" }' = 'workspace.open{ name = "Project" }'
 'workspace.save{ name = "專案" }' = 'workspace.save{ name = "Project" }'
+"無法連線到這個網路位置" = "Can’t connect to this network location"
+"正在連線…先顯示 {time} 看到的內容" = "Connecting… showing what was here at {time}"
+"無法連線，顯示的是 {time} 看到的內容" = "Can’t connect. Showing what was here at {time}"

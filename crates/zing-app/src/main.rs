@@ -28,6 +28,7 @@ mod luadebug;
 mod menu;
 mod model;
 mod navkeys;
+mod offline;
 mod palette;
 mod pastedata;
 mod perf;

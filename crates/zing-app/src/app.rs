@@ -371,6 +371,7 @@ impl App {
         // 隔離模式（效能、冒煙測試）固定用繁體中文，結果才可重現
         if isolated {
             config.language = zing_core::i18n::Lang::ZhTw;
+            crate::offline::DISK.store(false, std::sync::atomic::Ordering::Relaxed);
         }
         zing_core::i18n::set(config.language);
         crate::perf::mark("config");
@@ -957,7 +958,7 @@ impl App {
         self.load(p, t);
     }
 
-    fn refresh(&mut self, p: usize, t: usize) {
+    pub(crate) fn refresh(&mut self, p: usize, t: usize) {
         if self.panes[p].tabs[t].begin_refresh() {
             self.load(p, t);
         }
@@ -1294,6 +1295,14 @@ impl App {
                     && let Some(perf) = &mut self.perf {
                         perf.on_listing(self.panes[p].tabs[t].view.len(), done);
                     }
+            }
+            Msg::Cached { tab, generation, listing, sorted, seen, offline } => {
+                let show_hidden = self.show_hidden;
+                if let Some((p, t)) = self.find_tab(tab)
+                    && self.panes[p].tabs[t].accept_cached(generation, listing, sorted, crate::model::Offline { seen, confirmed: offline }, show_hidden)
+                {
+                    self.invalidate();
+                }
             }
             Msg::ListingError { tab, generation, error, gone } => {
                 if let Some((p, t)) = self.find_tab(tab)

@@ -78,6 +78,15 @@ pub struct Tab {
     counts_hidden: bool,
     /// 看得到的子資料夾都有這次算出的大小（否則佔比欄是約略值）；由 `App::patch_tab_sizes` 設定
     pub sizes_known: bool,
+    /// 顯示的是網路位置上次看到的內容（offline.rs）
+    pub offline: Option<Offline>,
+}
+
+/// 網路位置上次看到的內容：看到的時間（FILETIME）、是否已確定連不上（否則還在連線）
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Offline {
+    pub seen: u64,
+    pub confirmed: bool,
 }
 
 /// 列舉完成後要選取的項目
@@ -155,6 +164,7 @@ impl Tab {
             share_total: 0,
             counts_hidden: false,
             sizes_known: true,
+            offline: None,
         }
     }
 
@@ -186,6 +196,7 @@ impl Tab {
         self.pending_select = None;
         self.refresh_due = false;
         self.shown = false;
+        self.offline = None;
     }
 
     pub fn rebuild_view(&mut self, show_hidden: bool) {
@@ -255,6 +266,25 @@ impl Tab {
         true
     }
 
+    /// 網路位置上次看到的內容（`Msg::Cached`）：還在連線時只在還沒有任何結果時先顯示；
+    /// 連不上時留著顯示（不當成錯誤）。回傳是否採用
+    pub fn accept_cached(&mut self, generation: u64, listing: Arc<Listing>, sorted: Vec<u32>, offline: Offline, show_hidden: bool) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        if !offline.confirmed && !(self.loading && self.listing.is_empty()) {
+            return false;
+        }
+        self.apply_listing(listing, sorted, show_hidden);
+        self.offline = Some(offline);
+        self.error = None;
+        if offline.confirmed {
+            self.loading = false;
+            self.refreshing = false;
+        }
+        true
+    }
+
     /// 背景列舉的結果
     pub fn accept_listing(&mut self, generation: u64, listing: Arc<Listing>, sorted: Vec<u32>, done: bool, show_hidden: bool) -> Listed {
         if generation != self.generation || (self.refreshing && !done) {
@@ -262,6 +292,7 @@ impl Tab {
         }
         self.apply_listing(listing, sorted, show_hidden);
         self.refreshing = false;
+        self.offline = None;
         if !done {
             return Listed::Partial;
         }
@@ -278,6 +309,10 @@ impl Tab {
         }
         self.loading = false;
         self.refreshing = false;
+        // 先顯示的上次看到的內容不是這個錯誤的結果：拿掉，錯誤才看得到
+        if self.offline.take().is_some() {
+            self.apply_listing(Arc::new(Listing::default()), Vec::new(), false);
+        }
         match gone {
             Some(existing) if self.shown => Failed::Gone(existing),
             _ => {
@@ -1356,6 +1391,45 @@ mod load_tests {
         assert_eq!(t.listing_failed(old.generation, "x".into(), None), Failed::Ignored);
         assert_eq!(t.accept_listing(new.generation, l, s, true, true), Listed::Done { selected: None, refresh: false });
         assert!(!t.is_loading() && t.shown());
+    }
+
+    fn cached(t: &mut Tab, names: &[&str], confirmed: bool) -> bool {
+        let (l, s) = listing(names);
+        let g = t.generation();
+        t.accept_cached(g, l, s, Offline { seen: 1, confirmed }, true)
+    }
+
+    #[test]
+    fn slow_network_shows_cache_until_real_listing() {
+        let mut t = tab();
+        t.begin_load();
+        assert!(cached(&mut t, &["a", "b"], false), "還沒有結果時先顯示");
+        assert!(t.is_loading() && t.listing.len() == 2 && t.offline.is_some());
+        done(&mut t, &["a"]);
+        assert!(t.offline.is_none() && t.listing.len() == 1 && t.shown());
+        assert!(!cached(&mut t, &["a", "b"], false), "已經有結果就不換成上次看到的");
+    }
+
+    #[test]
+    fn offline_keeps_cache_without_error() {
+        let mut t = tab();
+        t.begin_load();
+        assert!(cached(&mut t, &["a", "b"], true));
+        assert!(!t.is_loading() && t.error.is_none() && t.listing.len() == 2);
+        // 重試仍連不上：照樣留著
+        assert!(t.begin_refresh());
+        assert!(cached(&mut t, &["a", "b"], true));
+        assert!(t.offline.is_some_and(|o| o.confirmed));
+    }
+
+    #[test]
+    fn other_error_replaces_provisional_cache() {
+        let mut t = tab();
+        t.begin_load();
+        cached(&mut t, &["a"], false);
+        let g = t.generation();
+        assert_eq!(t.listing_failed(g, "拒絕存取".into(), None), Failed::Error);
+        assert!(t.offline.is_none() && t.view.is_empty() && t.error.is_some());
     }
 
     #[test]

@@ -36,6 +36,8 @@ pub enum Msg {
     Listing { tab: TabId, generation: u64, listing: Arc<Listing>, sorted: Vec<u32>, done: bool },
     /// `gone`：資料夾不存在時，仍存在的最近的上層（「此電腦」為空字串）
     ListingError { tab: TabId, generation: u64, error: String, gone: Option<String> },
+    /// 網路位置上次看到的內容（offline.rs）：`offline` 為 false 是還在連線、先顯示，true 是連不上
+    Cached { tab: TabId, generation: u64, listing: Arc<Listing>, sorted: Vec<u32>, seen: u64, offline: bool },
     /// 分頁的資料夾已不存在（被刪除或改名，`check_gone`）；`existing` 是仍存在的最近的上層
     FolderGone { path: String, existing: String },
     Sorted { tab: TabId, generation: u64, spec: SortSpec, sorted: Vec<u32> },
@@ -290,18 +292,49 @@ pub fn load_dir(
 ) {
     let n = n.clone();
     pool.spawn(move || {
-        let result = crate::archive::list_folder(&path, false, &cancel, |partial| {
-            let listing = Arc::new(partial.clone());
-            let sorted = sorted_order(&listing, spec);
-            n.send(Msg::Listing { tab, generation, listing, sorted, done: false });
-        });
+        // 網路位置（offline.rs）：太久沒有結果就先顯示上次看到的內容，連不上時留著它
+        let network = crate::offline::is_network(&path);
+        let answered = Arc::new(AtomicBool::new(false));
+        if network {
+            let (n, path, cancel, answered) = (n.clone(), path.clone(), cancel.clone(), answered.clone());
+            let _ = std::thread::Builder::new().name("zing-offline".into()).spawn(move || {
+                std::thread::sleep(crate::offline::SLOW);
+                if answered.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some((seen, listing)) = crate::offline::recall(&path) {
+                    let sorted = sorted_order(&listing, spec);
+                    n.send(Msg::Cached { tab, generation, listing, sorted, seen, offline: false });
+                }
+            });
+        }
+        let list = || {
+            crate::archive::list_folder(&path, false, &cancel, |partial| {
+                answered.store(true, Ordering::Relaxed);
+                let listing = Arc::new(partial.clone());
+                let sorted = sorted_order(&listing, spec);
+                n.send(Msg::Listing { tab, generation, listing, sorted, done: false });
+            })
+        };
+        #[cfg(feature = "smoke")]
+        let result = if crate::offline::test_down(&path) { Err(EnumError::Offline) } else { list() };
+        #[cfg(not(feature = "smoke"))]
+        let result = list();
+        answered.store(true, Ordering::Relaxed);
         match result {
             Ok(listing) => {
                 let listing = Arc::new(listing);
                 let sorted = sorted_order(&listing, spec);
-                n.send(Msg::Listing { tab, generation, listing, sorted, done: true });
+                n.send(Msg::Listing { tab, generation, listing: listing.clone(), sorted, done: true });
+                if network {
+                    crate::offline::remember(&path, &listing);
+                }
             }
             Err(EnumError::Cancelled) => {}
+            Err(EnumError::Offline) if let Some((seen, listing)) = crate::offline::recall(&path) => {
+                let sorted = sorted_order(&listing, spec);
+                n.send(Msg::Cached { tab, generation, listing, sorted, seen, offline: true });
+            }
             Err(e) => {
                 let gone = matches!(e, EnumError::NotFound).then(|| nearest_existing(&path));
                 n.send(Msg::ListingError { tab, generation, error: e.to_string(), gone });
