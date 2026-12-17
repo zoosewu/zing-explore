@@ -54,6 +54,7 @@ const FILE_ITEMS: &[Entry] = &[
     Entry::Cmd("file.delete"),
     Entry::Separator,
     Entry::Cmd("file.copypath"),
+    Entry::Cmd("file.sha256"),
 ];
 
 const BACKGROUND_ITEMS: &[Entry] = &[

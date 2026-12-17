@@ -107,7 +107,7 @@ impl App {
         use crate::model::NodeKind;
         match cmd {
             "file.cut" | "file.delete" | "file.delete --permanent" | "file.rename" | "file.batchrename" | "file.paste" | "file.newfolder"
-            | "file.newfile" | "thumb.set" | "thumb.clear"
+            | "file.newfile" | "thumb.set" | "thumb.clear" | "file.unblock"
                 if in_archive =>
             {
                 Some(tr!("壓縮檔是唯讀的"))
@@ -118,7 +118,10 @@ impl App {
             {
                 Some(tr!("只能對資料夾這樣做"))
             }
+            "file.sha256" if in_archive => Some(tr!("壓縮檔裡的檔案要先解壓縮")),
+            "file.sha256" | "file.unblock" if self.focus == crate::app::Focus::Tree => Some(tr!("只能對檔案這樣做")),
             "file.cut" | "file.copy" | "file.delete" | "file.delete --permanent" | "file.rename" | "file.batchrename" | "thumb.set" | "thumb.clear"
+            | "file.sha256" | "file.unblock"
                 if !has_sel =>
             {
                 Some(tr!("請先選取項目"))

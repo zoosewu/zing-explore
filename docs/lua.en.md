@@ -663,6 +663,22 @@ Copy the full paths of the selected items
 file.copypath()
 ```
 
+### `file.sha256()`
+
+Calculate the SHA-256 of the selected files and copy it to the clipboard (for several files, one "hash *name" per line)
+
+```lua
+file.sha256()
+```
+
+### `file.unblock()`
+
+Unblock the selected files: removes the downloaded-from-the-internet mark, so opening them no longer shows a security warning
+
+```lua
+file.unblock()
+```
+
 ### `copy(args)`
 
 Copy or move to a folder (through the file operation queue)

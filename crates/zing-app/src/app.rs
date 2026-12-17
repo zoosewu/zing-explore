@@ -258,6 +258,8 @@ pub struct App {
     pub(crate) cut: crate::cut::CutMarks,
     /// `cut` 是這個視窗剪下的（資料物件在這個視窗的 ShellHost）
     pub(crate) cut_here: bool,
+    /// 進行中的 `file.sha256`（再執行一次就取消）
+    pub(crate) hash_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// 拖放進來時游標所在的窗格與列（列為 None 表示放到目前資料夾）
     pub drop_hover: Option<(usize, Option<usize>)>,
     /// 拖放進來時游標所在的分頁（使用中的分頁以外；放到那個分頁的資料夾）
@@ -453,6 +455,7 @@ impl App {
             drag_sources: Default::default(),
             cut: Default::default(),
             cut_here: false,
+            hash_cancel: None,
             drop_hover: None,
             drop_tab: None,
             edit: None,
@@ -1420,6 +1423,7 @@ impl App {
             Msg::Paste { sources, dest, cut } => self.submit_op(FileOp::Transfer { sources, dest, mov: cut }),
             Msg::CutMarked { paths } => self.on_cut_marked(&paths),
             Msg::CutCleared => self.clear_cut(),
+            Msg::CopyText { text, status } => self.shell_host.submit(ShellJob::SetText { text, status, reply: None }),
             Msg::ConfigLoaded { mut config, theme, warnings } => {
                 if self.isolated {
                     config.language = self.config.language;
@@ -1692,6 +1696,8 @@ impl App {
                 }
                 self.submit_op(FileOp::NewFile { dir });
             }
+            Cmd::FileSha256 => self.copy_sha256()?,
+            Cmd::FileUnblock => self.unblock_files()?,
             Cmd::FileProperties => {
                 let paths = self.command_paths();
                 let paths = if paths.is_empty() { vec![self.tab().path.clone()] } else { paths };

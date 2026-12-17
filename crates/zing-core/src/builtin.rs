@@ -97,6 +97,8 @@ builtins! {
     FileUndo, FILE, Some("undo") => spec("file.undo", &[], tr_key!("復原上一個檔案作業（重新命名、移動、複製、新增、刪除到資源回收筒）"), "file.undo()");
     FileRedo, FILE, Some("redo") => spec("file.redo", &[], tr_key!("重做復原的檔案作業"), "file.redo()");
     FileCopypath, FILE, Some("link") => spec("file.copypath", &[], tr_key!("複製選取項目的完整路徑"), "file.copypath()");
+    FileSha256, FILE, None => spec("file.sha256", &[], tr_key!("計算選取檔案的 SHA-256，結果複製到剪貼簿（多個檔案時每行是「雜湊值 *名稱」）"), "file.sha256()");
+    FileUnblock, FILE, None => spec("file.unblock", &[], tr_key!("解除封鎖選取的檔案：移除從網路下載的標記，開啟時不再出現安全性警告"), "file.unblock()");
     Copy, FILE, Some("copy") => spec(
         "copy",
         &[
@@ -306,6 +308,8 @@ pub const PRESETS: &[Preset] = &[
     titled_short("file.newfile", tr_key!("新增文字文件"), tr_key!("文字文件")),
     titled("file.properties", tr_key!("內容")),
     titled("file.copypath", tr_key!("複製路徑")),
+    titled("file.sha256", tr_key!("複製 SHA-256")),
+    titled("file.unblock", tr_key!("解除封鎖")),
     titled("file.undo", tr_key!("復原")),
     titled("file.redo", tr_key!("重做")),
     titled("copy --to={dest}", tr_key!("複製到另一個窗格")),

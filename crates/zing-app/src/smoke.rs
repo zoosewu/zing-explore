@@ -6274,6 +6274,41 @@ function smoke_auto() end
     );
     v.push(step("剪下：剪貼簿換掉後不再半透明", |_| {}, |_, a| expect("剪下的項目", a.cut.is_empty(), true)).slow());
     v.push(
+        step(
+            "檔案：複製 SHA-256（選取的檔案）",
+            |_| {
+                with_app(|a| {
+                    a.tab_mut().select_name("a2.txt".into(), false);
+                    a.exec("file.sha256");
+                });
+            },
+            move |c, a| {
+                use sha2::{Digest, Sha256};
+                let bytes = harness_io(|| std::fs::read(path::join(&a.tab().path, "a2.txt"))).map_err(|e| e.to_string())?;
+                let want: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+                clip_is(want)(c, a)
+            },
+        )
+        .slow(),
+    );
+    v.push(
+        step(
+            "檔案：解除封鎖移除「從網路下載」的標記",
+            |_| {
+                if let Some(p) = with_app(|a| path::join(&a.tab().path, "a2.txt")) {
+                    let _ = harness_io(|| std::fs::write(format!("{p}:Zone.Identifier"), "[ZoneTransfer]\r\nZoneId=3\r\n"));
+                }
+                with_app(|a| a.exec("file.unblock"));
+            },
+            |_, a| {
+                let p = path::join(&a.tab().path, "a2.txt");
+                expect("標記", harness_io(|| std::fs::metadata(format!("{p}:Zone.Identifier")).is_ok()), false)?;
+                expect("狀態列", status(a).as_deref(), Some("已解除封鎖 1 個檔案"))
+            },
+        )
+        .slow(),
+    );
+    v.push(
         step("Lua：go() 與 on_navigate 事件", |_| exec("smoke_go"), {
             let dir_a = dir_a.clone();
             move |_, a| {

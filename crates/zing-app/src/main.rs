@@ -14,6 +14,7 @@ mod ctxmenu;
 mod cut;
 mod defaultapp;
 mod edit;
+mod filetools;
 mod gfx;
 mod hub;
 mod icons;

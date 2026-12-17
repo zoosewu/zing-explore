@@ -165,6 +165,8 @@ pub const MORE_MENU: &[Entry] = &[
             Cmd("file.batchrename"),
             Cmd("file.delete --permanent"),
             Cmd("file.copypath"),
+            Cmd("file.sha256"),
+            Cmd("file.unblock"),
             Cmd("file.properties"),
             Sep,
             Cmd("thumb.set"),

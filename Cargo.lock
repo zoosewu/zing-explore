@@ -836,6 +836,7 @@ dependencies = [
  "mlua",
  "serde",
  "serde_json",
+ "sha2",
  "toml",
  "windows",
  "windows-core",
