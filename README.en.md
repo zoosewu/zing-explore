@@ -31,6 +31,7 @@ cargo build --release
   open in new tab, favorites, "Batch rename" when several items are selected, Properties…) plus third-party items such as 7-Zip, WinRAR and PowerToys;
   "Show more options" or Shift+right-click opens the full Windows menu. Third-party items that slow the menu down move to "Show more options" automatically
 - "Copy SHA-256" (right-click menu) puts the hash of the selected files on the clipboard; "⋯" → "File" → "Unblock" removes the downloaded-from-the-internet mark
+- When the clipboard holds an image (a screenshot, an image copied from a web page) or text, paste (`Ctrl+V`) creates a .png / .txt in the current folder, ready to rename
   (the settings page can keep them one by one or all of them, or switch back to the full Windows menu). Shift+F10 / the menu key also open it. Drag and drop in and out
 - System file icons (loaded in the background; executables and shortcuts show their own icons)
 - Preview pane (`Alt+P`): text files (UTF-8 / UTF-16 / Big5 detected automatically); PDF, Office, video and so on through Windows preview handlers

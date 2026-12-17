@@ -38,7 +38,7 @@ pub fn undo_of(op: &FileOp, created: Option<&str>, log: &[(String, String)]) -> 
             let back = pairs.iter().map(|(o, n)| (n.clone(), o.clone())).collect();
             (tr!("重新命名 {n} 個項目", n = pairs.len()), vec![FileOp::BatchRename { dir: dir.clone(), pairs: back }])
         }
-        FileOp::NewFolder { dir } | FileOp::NewFile { dir } => {
+        FileOp::NewFolder { dir } | FileOp::NewFile { dir } | FileOp::NewFileWith { dir, .. } => {
             let created = path::join(dir, created?);
             (tr!("新增「{name}」", name = name(&created)), vec![FileOp::Delete { paths: vec![created], permanent: false }])
         }

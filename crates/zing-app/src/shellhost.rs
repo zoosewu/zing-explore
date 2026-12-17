@@ -459,7 +459,13 @@ fn run_job(job: ShellJob) {
                 }
                 n.send(Msg::Paste { sources, dest, cut });
             }
-            None => n.status(tr!("剪貼簿上沒有檔案"), true),
+            None => match crate::pastedata::read() {
+                Some(p) => {
+                    let (stem, ext) = p.name();
+                    n.send(Msg::PasteData { dest, stem: stem.into(), ext: ext.into(), data: p.into_bytes() });
+                }
+                None => n.status(tr!("剪貼簿上沒有可以貼上的內容"), true),
+            },
         },
         ShellJob::PasteText => match crate::window::clipboard_text() {
             Some(text) if !text.is_empty() => n.send(Msg::TerminalPaste(text)),

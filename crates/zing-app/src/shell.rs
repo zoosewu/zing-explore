@@ -146,6 +146,8 @@ pub enum FileOp {
     NewFolder { dir: String },
     /// 新增空白的文字文件，建立後進入重新命名
     NewFile { dir: String },
+    /// 以 `data` 為內容新增檔案（名稱是 `stem`，重複時加上編號），建立後進入重新命名（貼上圖片或文字，pastedata.rs）
+    NewFileWith { dir: String, stem: String, ext: String, data: Arc<Vec<u8>> },
     /// 同一個資料夾內批次改名：(舊名稱, 新名稱)
     BatchRename { dir: String, pairs: Vec<(String, String)> },
     /// 資料夾同步（compare.rs）：先把 `removes` 送進資源回收筒（被覆蓋的舊檔、鏡像時多出的項目），
@@ -170,6 +172,7 @@ impl FileOp {
             | FileOp::Restore { .. }
             | FileOp::NewFolder { .. }
             | FileOp::NewFile { .. }
+            | FileOp::NewFileWith { .. }
             | FileOp::BatchRename { .. } => Vec::new(),
         }
     }
@@ -516,7 +519,7 @@ fn affected(op: &FileOp) -> (Vec<String>, Option<Select>) {
             let dir = parent(path);
             (vec![dir.clone()], Some(Select { dir, name: new_name.clone(), rename: false }))
         }
-        FileOp::NewFolder { dir } | FileOp::NewFile { dir } => {
+        FileOp::NewFolder { dir } | FileOp::NewFile { dir } | FileOp::NewFileWith { dir, .. } => {
             (vec![dir.clone()], Some(Select { dir: dir.clone(), name: String::new(), rename: true }))
         }
         FileOp::BatchRename { dir, .. } => (vec![dir.clone()], None),
@@ -572,6 +575,9 @@ fn batch_rename(hwnd: isize, dir: &str, pairs: &[(String, String)], sink: Option
 fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -> Result<Option<String>> {
     if let FileOp::BatchRename { dir, pairs } = &op {
         return batch_rename(hwnd, dir, pairs, sink).map(|()| None);
+    }
+    if let FileOp::NewFileWith { dir, stem, ext, data } = &op {
+        return new_file_with(dir, stem, ext, data).map(Some);
     }
     unsafe {
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -667,7 +673,7 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -
                 fo.CopyItem(&shell_item(&image)?, &shell_item(&dir)?, PCWSTR(wide_z(&name).as_ptr()), none_sink)?;
                 hide = Some(path::join(&dir, &name));
             }
-            FileOp::BatchRename { .. } => unreachable!("在函式開頭處理"),
+            FileOp::BatchRename { .. } | FileOp::NewFileWith { .. } => unreachable!("在函式開頭處理"),
         }
         fo.PerformOperations()?;
         if fo.GetAnyOperationsAborted()?.as_bool() {
@@ -678,6 +684,16 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -
         }
         Ok(created)
     }
+}
+
+/// 建立新檔案並寫入 `data`（不覆蓋：名稱已存在就加上編號）；回傳實際的名稱
+fn new_file_with(dir: &str, stem: &str, ext: &str, data: &[u8]) -> Result<String> {
+    use std::io::Write;
+    let name = format!("{}{ext}", unique_stem(dir, stem, ext));
+    let io_err = |e: std::io::Error| windows::core::Error::from_hresult(HRESULT::from_win32(e.raw_os_error().unwrap_or(1) as u32));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path::join(dir, &name)).map_err(io_err)?;
+    f.write_all(data).map_err(io_err)?;
+    Ok(name)
 }
 
 /// 「新增文字文件.txt」已存在時改用「新增文字文件 (2).txt」…：回傳不含副檔名的部分

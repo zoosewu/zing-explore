@@ -87,7 +87,7 @@ builtins! {
     JobsClear, TABS, None => spec("jobs.clear", &[], tr_key!("清除已完成的檔案作業"), "jobs.clear()");
     FileCopy, FILE, Some("copy") => spec("file.copy", &[], tr_key!("複製選取項目到剪貼簿"), "file.copy()");
     FileCut, FILE, Some("cut") => spec("file.cut", &[], tr_key!("剪下選取項目到剪貼簿"), "file.cut()");
-    FilePaste, FILE, Some("paste") => spec("file.paste", &[], tr_key!("貼上剪貼簿的檔案到目前資料夾"), "file.paste()");
+    FilePaste, FILE, Some("paste") => spec("file.paste", &[], tr_key!("貼上剪貼簿的檔案到目前資料夾；剪貼簿上是圖片或文字時建立 .png／.txt 並進入重新命名"), "file.paste()");
     FileDelete, FILE, Some("delete") => spec("file.delete", &[tr_key!("opts? {permanent?: boolean} permanent 為 true 時不經資源回收筒")], tr_key!("刪除選取項目"), "file.delete{ permanent = true }");
     FileRename, FILE, Some("rename") => spec("file.rename", &[], tr_key!("重新命名（選取多個項目時為批次重新命名）"), "file.rename()");
     FileBatchrename, FILE, Some("rename") => spec("file.batchrename", &[], tr_key!("批次重新命名選取的項目"), "file.batchrename()");

@@ -260,6 +260,9 @@ pub struct App {
     pub(crate) cut_here: bool,
     /// 進行中的 `file.sha256`（再執行一次就取消）
     pub(crate) hash_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// 冒煙測試：最近的狀態列訊息（同一批訊息中後來的會蓋掉先前的，檢查時看不到）
+    #[cfg(feature = "smoke")]
+    pub(crate) status_log: std::collections::VecDeque<String>,
     /// 拖放進來時游標所在的窗格與列（列為 None 表示放到目前資料夾）
     pub drop_hover: Option<(usize, Option<usize>)>,
     /// 拖放進來時游標所在的分頁（使用中的分頁以外；放到那個分頁的資料夾）
@@ -456,6 +459,8 @@ impl App {
             cut: Default::default(),
             cut_here: false,
             hash_cancel: None,
+            #[cfg(feature = "smoke")]
+            status_log: Default::default(),
             drop_hover: None,
             drop_tab: None,
             edit: None,
@@ -811,6 +816,13 @@ impl App {
 
     pub fn set_status(&mut self, text: impl Into<String>, error: bool) {
         self.status = Some((text.into(), error, Instant::now()));
+        #[cfg(feature = "smoke")]
+        if let Some((s, ..)) = &self.status {
+            if self.status_log.len() >= 32 {
+                self.status_log.pop_front();
+            }
+            self.status_log.push_back(s.clone());
+        }
         unsafe { SetTimer(Some(self.hwnd), TIMER_STATUS, if error { 6000 } else { 3000 }, None) };
         self.invalidate();
     }
@@ -1423,6 +1435,7 @@ impl App {
             Msg::Paste { sources, dest, cut } => self.submit_op(FileOp::Transfer { sources, dest, mov: cut }),
             Msg::CutMarked { paths } => self.on_cut_marked(&paths),
             Msg::CutCleared => self.clear_cut(),
+            Msg::PasteData { dest, stem, ext, data } => self.submit_op(FileOp::NewFileWith { dir: dest, stem, ext, data: std::sync::Arc::new(data) }),
             Msg::CopyText { text, status } => self.shell_host.submit(ShellJob::SetText { text, status, reply: None }),
             Msg::ConfigLoaded { mut config, theme, warnings } => {
                 if self.isolated {

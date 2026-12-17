@@ -4184,14 +4184,22 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         "目前資料夾被刪除：在別處刪除上層，分頁移到仍存在的資料夾",
         {
             let gone_top = gone_top.clone();
-            move |_| drop(std::thread::spawn(move || std::fs::remove_dir_all(&gone_top)))
+            move |_| {
+                with_app(|a| a.status_log.clear());
+                drop(std::thread::spawn(move || std::fs::remove_dir_all(&gone_top)))
+            }
         },
         {
             let d = d.clone();
             move |_, a| {
                 expect("路徑", a.tab().path.as_str(), d.as_str())?;
                 expect("沒有錯誤", a.tab().error.as_deref(), None)?;
-                expect("狀態列", a.status.as_ref().is_some_and(|s| s.0.contains("資料夾已不存在")), true)
+                // 移過去之後 on_navigate 的腳本（nav:…）會在同一批訊息中蓋掉狀態列，所以看記錄
+                if a.status_log.iter().any(|s| s.contains("資料夾已不存在")) {
+                    Ok(())
+                } else {
+                    Err(format!("狀態列沒有顯示資料夾已不存在：{:?}", a.status_log))
+                }
             }
         },
     ));
@@ -6308,6 +6316,30 @@ function smoke_auto() end
         )
         .slow(),
     );
+    // 剪貼簿上是上一步複製的雜湊值（文字）
+    v.push(
+        step("貼上：剪貼簿上是文字時建立「貼上的文字.txt」並進入命名", |_| exec("file.paste"), |_, a| {
+            let p = path::join(&a.tab().path, "貼上的文字.txt");
+            match &a.edit {
+                Some(e) if matches!(&e.kind, EditKind::Rename { path, .. } if path.eq_ignore_ascii_case(&p)) => {}
+                _ => {
+                    let read = harness_io(|| crate::pastedata::read().map(|p| p.name().0));
+                    return Err(format!("重新命名框沒有出現（{}；狀態列：{:?}；剪貼簿：{:?}／{:?}）", if exists(&p) { "檔案已建立" } else { "沒有檔案" }, a.status_log, read, crate::window::clipboard_text()));
+                }
+            }
+            let text = harness_io(|| std::fs::read_to_string(&p)).map_err(|e| e.to_string())?;
+            expect("內容", Some(text), crate::window::clipboard_text())
+        })
+        .slow(),
+    );
+    v.push(step("貼上：Esc 取消命名並移除檔案", |_| {
+        if let Some(e) = edit_hwnd() {
+            key_to(e, "", VK_ESCAPE);
+        }
+        if let Some(p) = with_app(|a| path::join(&a.tab().path, "貼上的文字.txt")) {
+            let _ = harness_io(|| std::fs::remove_file(&p));
+        }
+    }, |_, a| expect("編輯結束", a.edit.is_none(), true)));
     v.push(
         step("Lua：go() 與 on_navigate 事件", |_| exec("smoke_go"), {
             let dir_a = dir_a.clone();

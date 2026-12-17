@@ -127,7 +127,7 @@ impl App {
                 Some(tr!("請先選取項目"))
             }
             "file.paste" if in_pc => Some(tr!("「此電腦」不能貼上")),
-            "file.paste" if !clipboard_has_files() => Some(tr!("剪貼簿上沒有檔案")),
+            "file.paste" if !clipboard_has_files() && !crate::pastedata::available() => Some(tr!("剪貼簿上沒有可以貼上的內容")),
             "file.newfolder" | "file.newfile" if in_pc => Some(tr!("「此電腦」不能建立新項目")),
             "copy --to={dest}" | "copy --move --to={dest}" | "pane.close" | "pane.focusnext" if self.panes.len() < 2 => Some(tr!("只有一個窗格")),
             "tab.closeothers" if pane.tabs.len() < 2 => Some(tr!("只有一個分頁")),

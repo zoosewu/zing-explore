@@ -583,7 +583,7 @@ file.cut()
 
 ### `file.paste()`
 
-Paste files from the clipboard into the current folder
+Paste the files on the clipboard into the current folder; an image or text on the clipboard becomes a .png / .txt file, ready to rename
 
 ```lua
 file.paste()

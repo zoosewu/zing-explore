@@ -89,6 +89,8 @@ pub enum Msg {
     CutCleared,
     /// 背景算好的文字放上剪貼簿，成功時狀態列顯示 `status`（`file.sha256`）
     CopyText { text: String, status: String },
+    /// 剪貼簿上不是檔案而是圖片或文字：在 `dest` 建立檔案（pastedata.rs）
+    PasteData { dest: String, stem: String, ext: String, data: Vec<u8> },
     /// 背景重新讀取的設定與主題
     /// 重新讀取的設定；`theme` 為 None 時主題不變（其他視窗改了快速鍵、命令列的檔案）
     ConfigLoaded { config: Box<zing_core::config::Config>, theme: Option<zing_core::theme::Theme>, warnings: Vec<String> },

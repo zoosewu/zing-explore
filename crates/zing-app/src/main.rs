@@ -29,6 +29,7 @@ mod menu;
 mod model;
 mod navkeys;
 mod palette;
+mod pastedata;
 mod perf;
 mod prefspage;
 mod preview;
