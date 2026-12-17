@@ -1343,7 +1343,8 @@ impl App {
                     }
                 }
             }
-            Msg::FileOpDone { dirs, error, select, renamed, origin, undo } => {
+            Msg::FileOpDone { dirs, error, select, renamed, origin, undo, job } => {
+                self.notify_job_done(job);
                 if let Some(e) = error {
                     self.set_status(e, true);
                 }

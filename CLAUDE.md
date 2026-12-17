@@ -86,6 +86,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 檔案作業一律經 `App::submit_op`：複製／移動／刪除進作業佇列（依序執行、顯示進度，可暫停／取消），
   重新命名與新增資料夾走另一條執行緒，不會被大量複製擋住。UI 只透過 `JobCtl` 的 atomic 旗標控制工作，不等待鎖；
   暫停／取消在 Shell 的進度回呼（`shell.rs` 的 `Progress`）中生效。冒煙測試用 `shell::TEST_PROGRESS_DELAY_MS` 放慢複製。
+  工作列按鈕的進度（`taskbar.rs`）：作業的狀態改變時 `App::sync_taskbar` 算出進度、有改變才送給專用執行緒呼叫 ITaskbarList3
+  （會等 Explorer，不在 UI 執行緒）；超過 5 秒的作業完成時，送出的視窗（`FileOpDone` 的 `job`）不在前景就閃爍。
 - 復原／重做（`undo.rs`，`file.undo`／`file.redo`，Ctrl+Z／Ctrl+Y）：作業完成時檔案作業的執行緒依實際結果產生 `Undo`
   （`undo_of`；複製、移動、刪除的結果來自 `Progress` 的 Post*Item 記錄，刪除到資源回收筒記回收筒裡項目的解析名稱，
   復原時以 `FileOp::Restore` 移回原處）。復原與重做的作業同樣經 `App::submit_op_from`，`Origin` 決定完成時是否記錄；

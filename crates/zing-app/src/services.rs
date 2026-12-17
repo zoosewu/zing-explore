@@ -58,6 +58,8 @@ pub enum Msg {
         renamed: Option<(String, String)>,
         origin: crate::shell::Origin,
         undo: Option<Box<crate::undo::Undo>>,
+        /// 作業佇列中的作業（複製、移動、刪除…；改名、新增資料夾沒有）
+        job: Option<crate::jobs::JobId>,
     },
     /// 其他視窗的檔案作業要移走這些項目：暫停它們之下的監看，完成後回報（hub.rs）
     PauseWatches { paths: Vec<String>, ack: std::sync::mpsc::Sender<crate::hub::PauseAck> },

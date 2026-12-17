@@ -2733,6 +2733,9 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
             |_, a| {
                 expect("面板", a.jobs.visible, true)?;
                 expect("狀態", job_status(a), Some(crate::jobs::JobStatus::Paused))?;
+                if !matches!(a.jobs.taskbar, crate::taskbar::Bar::Paused(_)) {
+                    return Err(format!("工作列：{:?}", a.jobs.taskbar));
+                }
                 let f = last_job(a).map_or(1.0, |j| j.fraction);
                 if f < 1.0 { Ok(()) } else { Err("暫停前就完成了".into()) }
             },
@@ -2761,10 +2764,22 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         .slow(),
     );
     v.push(
-        step("檔案作業：繼續後完成", |c| click_job_button(c, false), {
+        step("檔案作業：繼續後完成（工作列按鈕閃爍、進度消失）", |c| {
+            use std::sync::atomic::Ordering::Relaxed;
+            crate::taskbar::TEST_LONG_MS.store(1, Relaxed);
+            c.notes.push(("flashes", crate::taskbar::TEST_FLASHES.load(Relaxed).to_string()));
+            click_job_button(c, false);
+        }, {
             let (copied, d) = (path::join(&dir_a, "大檔案.bin"), d.clone());
-            move |_, a| {
+            move |c, a| {
+                use std::sync::atomic::Ordering::Relaxed;
                 expect("狀態", job_status(a), Some(crate::jobs::JobStatus::Done))?;
+                let before: u32 = c.note("flashes").and_then(|s| s.parse().ok()).unwrap_or(0);
+                if crate::taskbar::TEST_FLASHES.load(Relaxed) <= before {
+                    return Err("完成時沒有要求閃爍".into());
+                }
+                crate::taskbar::TEST_LONG_MS.store(0, Relaxed);
+                expect("工作列", a.jobs.taskbar, crate::taskbar::Bar::None)?;
                 expect("大小", file_size(&copied), Some(BIG_BYTES))?;
                 // 複製進資料夾A 後，先前算出的大小標為可能過時
                 let shown = a.folder_size_text(&crate::sizes::key(&d), "資料夾A").map(|t| t.0);
@@ -2788,6 +2803,9 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                 let j = last_job(a).ok_or("沒有工作")?;
                 if !(j.fraction > 0.02 && j.fraction < 0.9) {
                     return Err(format!("進度 {:.2}", j.fraction));
+                }
+                if !matches!(a.jobs.taskbar, crate::taskbar::Bar::Normal(v) if v > 0) {
+                    return Err(format!("工作列：{:?}", a.jobs.taskbar));
                 }
                 // 另一條執行緒算出來源的總大小後，以進度換算速度
                 expect("總大小", j.total, Some(BIG_BYTES))?;

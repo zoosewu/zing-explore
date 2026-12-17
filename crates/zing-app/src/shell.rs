@@ -237,7 +237,7 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                     // 排隊中就取消了
                     n.job(*id, JobEvent::Finished { error: None, cancelled: true });
                     // 還沒開始就沒有暫停監看
-                    n.done(Msg::FileOpDone { dirs: Vec::new(), error: None, select: None, renamed: None, origin, undo: None });
+                    n.done(Msg::FileOpDone { dirs: Vec::new(), error: None, select: None, renamed: None, origin, undo: None, job: Some(*id) });
                     continue;
                 }
                 // 進度回呼記下的（原本的路徑, 新的項目），完成後用來產生復原（undo.rs）
@@ -286,7 +286,7 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                 }
                 // 作業佇列介面會顯示錯誤，狀態列不再重複
                 let error = if job.is_some() { None } else { error };
-                n.done(Msg::FileOpDone { dirs, error, select, renamed, origin, undo: undo.map(Box::new) });
+                n.done(Msg::FileOpDone { dirs, error, select, renamed, origin, undo: undo.map(Box::new), job: job.map(|(id, _)| id) });
             }
         })
         .expect("無法建立檔案作業執行緒");

@@ -81,7 +81,7 @@ impl Job {
         matches!(self.status, JobStatus::Done | JobStatus::Failed(_) | JobStatus::Cancelled)
     }
 
-    fn elapsed(&self) -> Duration {
+    pub(crate) fn elapsed(&self) -> Duration {
         self.active + self.since.map_or(Duration::ZERO, |s| s.elapsed())
     }
 
@@ -91,7 +91,7 @@ impl Job {
         (self.fraction > 0.02 && t > 1.0).then(|| Duration::from_secs_f32(t * (1.0 - self.fraction) / self.fraction))
     }
 
-    fn paused(&self) -> bool {
+    pub(crate) fn paused(&self) -> bool {
         !self.is_finished() && self.ctl.pause.load(Ordering::Relaxed)
     }
 
@@ -143,6 +143,8 @@ pub struct Jobs {
     pub visible: bool,
     /// 使用者手動收起：自動顯示不再打開，直到全部工作結束
     dismissed: bool,
+    /// 工作列按鈕上目前的進度（taskbar.rs）
+    pub taskbar: crate::taskbar::Bar,
 }
 
 impl Jobs {
@@ -236,6 +238,7 @@ impl App {
             finished_at: None,
             ctl,
         });
+        self.sync_taskbar();
         self.invalidate();
     }
 
@@ -289,6 +292,7 @@ impl App {
                 }
             }
         }
+        self.sync_taskbar();
         self.invalidate();
     }
 
@@ -325,6 +329,7 @@ impl App {
             self.jobs.visible = false;
             self.jobs.dismissed = false;
         }
+        self.sync_taskbar();
         self.invalidate();
     }
 
@@ -339,6 +344,7 @@ impl App {
         if self.jobs.list.is_empty() {
             self.jobs.visible = false;
         }
+        self.sync_taskbar();
         self.invalidate();
     }
 
@@ -346,6 +352,7 @@ impl App {
         if let Some(j) = self.jobs.list.iter().find(|j| j.id == id && !j.is_finished()) {
             j.ctl.pause.fetch_xor(true, Ordering::Relaxed);
         }
+        self.sync_taskbar();
         self.invalidate();
     }
 

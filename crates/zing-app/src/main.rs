@@ -47,6 +47,7 @@ mod search;
 mod sizes;
 mod tabmeta;
 mod tabmove;
+mod taskbar;
 mod terminal;
 mod themeedit;
 mod themepanel;

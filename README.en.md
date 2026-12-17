@@ -61,7 +61,8 @@ cargo build --release
 - Folder sizes: entering a folder shows the size of every subfolder, and you can sort by size (see "Folder sizes" below)
 - Tree: visible nodes load their subfolders in the background, so it is known before clicking whether a node can expand (no arrow when there are no subfolders),
   and clicking expands instantly; network and removable drives are not preloaded and always show an arrow. Expanded folders update automatically when subfolders are added, deleted or renamed elsewhere
-- File operation queue (`Ctrl+J`): copy / move / delete run one after another with progress, speed (MB/s) and time left, and can be paused or cancelled; small operations such as renames do not wait in the queue
+- File operation queue (`Ctrl+J`): copy / move / delete run one after another with progress, speed (MB/s) and time left, and can be paused or cancelled; small operations such as renames do not wait in the queue.
+  The taskbar button shows the progress too (yellow when paused, red on failure) and flashes when an operation longer than 5 seconds finishes while zing is in the background
 - Command palette (`Ctrl+Shift+P`): fuzzy search over all commands (by title or command name, such as `tog hid`), shows shortcuts, recently used first; input starting with `>` runs a command script directly, `=` evaluates a Lua expression
 - Lua scripts: global functions in `scripts\*.lua` are commands (see "Lua scripts" below)
 
