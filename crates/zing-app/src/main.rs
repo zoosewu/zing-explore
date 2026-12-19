@@ -13,6 +13,7 @@ mod confirm;
 mod ctxmenu;
 mod cut;
 mod defaultapp;
+mod drivespace;
 mod edit;
 mod filetools;
 mod gfx;

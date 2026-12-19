@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::Storage::FileSystem::{
     FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchLimitToDirectories, FindExSearchNameMatch,
-    FindFirstFileExW, FindNextFileW, GetLogicalDriveStringsW, WIN32_FIND_DATAW,
+    FindFirstFileExW, FindNextFileW, GetDiskFreeSpaceExW, GetLogicalDriveStringsW, WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
 
@@ -152,6 +152,30 @@ pub fn drives() -> Listing {
     listing
 }
 
+/// 磁碟機的容量（「此電腦」）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DriveSpace {
+    /// 目前使用者可用的位元組（有配額時是配額內的，與檔案總管相同）
+    pub free: u64,
+    pub total: u64,
+}
+
+impl DriveSpace {
+    /// 已使用的比例（0–1）
+    pub fn used(&self) -> f64 {
+        if self.total == 0 { 0.0 } else { 1.0 - self.free.min(self.total) as f64 / self.total as f64 }
+    }
+}
+
+/// 磁碟機 `root`（`C:\`）的容量；沒有媒體、連不上時是 None。網路磁碟機可能很慢，在背景呼叫
+pub fn drive_space(root: &str) -> Option<DriveSpace> {
+    crate::guard::io("讀取磁碟機容量");
+    let w = path::to_wide_z(root);
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free), Some(&mut total), None) }.ok()?;
+    Some(DriveSpace { free, total })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +202,15 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!drives().is_empty());
+    }
+
+    #[test]
+    fn drive_space_of_system_drive() {
+        let root = format!("{}\\", std::env::var("SystemDrive").unwrap());
+        let s = drive_space(&root).unwrap();
+        assert!(s.total > 0 && s.free <= s.total, "{s:?}");
+        assert!((0.0..=1.0).contains(&s.used()));
+        assert_eq!(DriveSpace { free: 25, total: 100 }.used(), 0.75);
+        assert_eq!(DriveSpace { free: 0, total: 0 }.used(), 0.0);
     }
 }

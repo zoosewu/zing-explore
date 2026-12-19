@@ -172,6 +172,9 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   （「正在連線」），連不上（`EnumError::Offline`，網路類的 Win32 錯誤）且有記錄時送確認的 `Msg::Cached`，不當成錯誤；
   採用與否只在 `Tab::accept_cached`，其他錯誤會拿掉先顯示的內容。窗格的分頁列下方一列顯示看到的時間與「重試」
   （`PaneLayout::offline`）。冒煙測試以 `offline::TEST_NETWORK`／`TEST_DOWN` 模擬。
+- 「此電腦」的磁碟機容量（`drivespace.rs`，`zing_core::enumerate::drive_space`）：列舉完成時每個磁碟機各一條執行緒查詢
+  （連不上的網路磁碟機會等很久，不擋住其他磁碟機、不佔用工作池），經 `Msg::DriveSpace` 送回；清單的名稱欄右側是用量長條與
+  可用空間、大小欄是總容量，縮圖檢視在圖示下緣。長條與佔比欄共用 `view::paint_meter`。
 - 分頁：移動一律經 `App::move_tab`（拖曳、`tab.moveleft`／`moveright`；移到別的窗格時移走唯一分頁的窗格關閉），
   關閉經 `App::close_tab`（記進 `closed_tabs` 供 `tab.reopen`）。拖曳以游標越過的分頁中線決定位置（寬度不同也不會來回跳）。
   右鍵選單的項目都是命令、對使用中的分頁動作，所以按右鍵先切換到那個分頁。拖放檔案到其他分頁上放進那個分頁的資料夾（`drop_tab`）。

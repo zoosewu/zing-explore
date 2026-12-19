@@ -1184,3 +1184,4 @@
 "無法連線到這個網路位置" = "Can’t connect to this network location"
 "正在連線…先顯示 {time} 看到的內容" = "Connecting… showing what was here at {time}"
 "無法連線，顯示的是 {time} 看到的內容" = "Can’t connect. Showing what was here at {time}"
+"{free} 可用" = "{free} free"

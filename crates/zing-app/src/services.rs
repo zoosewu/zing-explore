@@ -185,6 +185,8 @@ pub enum Msg {
     ShellOpen(String),
     /// 其他程式要選取的項目（`SHOpenFolderAndSelectItems` → `IShellView::SelectItem`）；`rename`：選取後重新命名
     ShellSelect { path: String, rename: bool },
+    /// 磁碟機的容量（「此電腦」，`App::query_drive_space`）；None：沒有媒體、連不上
+    DriveSpace { root: String, space: Option<zing_core::enumerate::DriveSpace> },
 }
 
 /// 檔案作業完成後要選取（並可能進入重新命名）的項目

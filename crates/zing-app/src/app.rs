@@ -179,6 +179,8 @@ pub struct App {
     pub tree: Tree,
     /// 樹狀列預先載入的執行緒（背景模式）；第一幀之後才建立
     pub tree_pool: Option<Pool>,
+    /// 「此電腦」的磁碟機容量
+    pub drive_space: crate::drivespace::DriveSpaces,
     /// 第一幀之後才開始預先載入樹狀列
     pub probes_enabled: bool,
     /// 監看樹狀列展開中的節點；第一次有展開的節點時才建立
@@ -430,6 +432,7 @@ impl App {
             active_pane: 0,
             tree,
             tree_pool: None,
+            drive_space: Default::default(),
             probes_enabled: false,
             tree_watch: None,
             vacating: Vacating::default(),
@@ -1280,6 +1283,9 @@ impl App {
                         self.sizes_dirty(path_key);
                     }
                     self.folder_sizes_on_enter(p, t);
+                    if self.panes[p].tabs[t].path.is_empty() {
+                        self.query_drive_space(p, t);
+                    }
                     if let Some(rename) = selected {
                         self.ensure_visible(p);
                         if rename && is_active {
@@ -1460,6 +1466,7 @@ impl App {
             Msg::DefaultApp { result, toggled } => self.on_default_app(result, toggled),
             Msg::ShellOpen(path) => self.open_folder(path),
             Msg::ShellSelect { path, rename } => self.select_from_outside(path, rename),
+            Msg::DriveSpace { root, space } => self.drive_space.store(&root, space),
             Msg::Paste { sources, dest, cut } => self.submit_op(FileOp::Transfer { sources, dest, mov: cut }),
             Msg::CutMarked { paths } => self.on_cut_marked(&paths),
             Msg::CutCleared => self.clear_cut(),

@@ -7220,6 +7220,25 @@ function smoke_auto() end
         },
         move |_, a| expect("作用中的分頁", active_path(a), String::new()),
     ));
+    v.push(
+        step("此電腦：系統磁碟機有容量（大小欄是總容量）", |_| {}, |_, a| {
+            let root = format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
+            let s = a.drive_space.get(&root).ok_or_else(|| format!("{root} 沒有容量"))?;
+            if s.total == 0 || s.free > s.total {
+                return Err(format!("{s:?}"));
+            }
+            expect("大小欄", a.drive_total_text(&root), Some(zing_core::format::size_short(s.total)))
+        })
+        .slow(),
+    );
+    v.push(step("截圖：此電腦", |_| {}, |c, _| screenshot(c, "41-此電腦")));
+    v.push(step("此電腦：縮圖檢視", |_| exec("view.mode medium"), |_, a| {
+        expect("檢視", a.tab().mode, zing_core::folderview::ViewMode::Thumbnails)
+    }));
+    v.push(step("截圖：此電腦（縮圖）", |_| {}, |c, _| screenshot(c, "41b-此電腦-縮圖")));
+    v.push(step("此電腦：回到清單檢視", |_| exec("view.mode list"), |_, a| {
+        expect("檢視", a.tab().mode, zing_core::folderview::ViewMode::List)
+    }));
     v.push(step(
         "外部開啟：其他程式要求選取檔案（瀏覽器的「在資料夾中顯示」）切到那個資料夾並選取",
         |c| {

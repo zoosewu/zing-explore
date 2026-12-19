@@ -33,6 +33,16 @@ const COL_MIN: f32 = 48.0;
 pub const COLUMN_TITLES: [&str; 5] = [tr_key!("名稱"), tr_key!("修改日期"), tr_key!("類型"), tr_key!("大小"), tr_key!("佔比")];
 /// 佔比欄依大小排序
 pub const COLUMN_KEYS: [SortKey; 5] = [SortKey::Name, SortKey::Modified, SortKey::Type, SortKey::Size, SortKey::Size];
+/// 用量長條（佔比欄、「此電腦」的磁碟機）：底是淡色的軌道 `track`，長度是比例 `ratio`（0–1）
+pub fn paint_meter(g: &crate::gfx::Gfx, r: Rect, ratio: f64, fill: zing_core::theme::Color, track: zing_core::theme::Color) {
+    let radius = r.h() / 2.0;
+    g.fill_round(r, radius, track);
+    let w = (r.w() * ratio as f32).clamp(0.0, r.w());
+    if w > 0.0 {
+        g.fill_round(Rect::new(r.l, r.t, r.l + w.max(2.0), r.b), radius, fill);
+    }
+}
+
 /// 佔比欄右側百分比文字的寬度（左邊是長條）
 const SHARE_TEXT_W: f32 = 64.0;
 
@@ -1123,6 +1133,11 @@ impl App {
                 g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, icon_r, if dir { c.folder } else { c.text_secondary });
             }
             g.text_w(name, Font::Text, Rect::new(nl + 36.0, y, nr - 6.0, y + rh), text_col);
+            if tab.path.is_empty() {
+                let root = tab.listing.name_string(e);
+                let name_end = nl + 36.0 + g.measure(&root, Font::Text);
+                self.paint_drive_space(&root, name_end, nr - 12.0, y, y + rh, secondary);
+            }
             let (ml, mr) = pl.cols[1];
             if mr - ml > 20.0 {
                 g.text(&format::filetime_local(entry.modified), Font::Text, Rect::new(ml + 12.0, y, mr - 6.0, y + rh), secondary);
@@ -1137,6 +1152,10 @@ impl App {
                 let r = Rect::new(sl + 6.0, y, sr - 12.0, y + rh);
                 if !dir {
                     g.text(&format::size_kb(entry.size), Font::TextRight, r, secondary);
+                } else if tab.path.is_empty() {
+                    if let Some(total) = self.drive_total_text(&tab.listing.name_string(e)) {
+                        g.text(&total, Font::TextRight, r, secondary);
+                    }
                 } else if let Some((text, computing)) = self.folder_size_text(&size_key, &tab.listing.name_string(e)) {
                     g.text(&text, Font::TextRight, r, if computing && !on_selection { c.accent } else { secondary });
                 }
@@ -1147,15 +1166,10 @@ impl App {
             {
                 let text_l = (pr - 12.0 - SHARE_TEXT_W).max(pl_ + 6.0);
                 g.text(&text, Font::TextRight, Rect::new(text_l, y, pr - 12.0, y + rh), secondary);
-                // 長條：底是淡色的軌道，長度是佔比
                 let (bl, br) = (pl_ + 12.0, text_l - 8.0);
                 if br - bl >= 16.0 {
-                    let (bt, bb) = (y + rh / 2.0 - 3.0, y + rh / 2.0 + 3.0);
-                    g.fill_round(Rect::new(bl, bt, br, bb), 3.0, secondary.with_alpha(40));
-                    let w = ((br - bl) * ratio as f32).clamp(0.0, br - bl);
-                    if w > 0.0 {
-                        g.fill_round(Rect::new(bl, bt, bl + w.max(2.0), bb), 3.0, secondary.with_alpha(170));
-                    }
+                    let mid = y + rh / 2.0;
+                    paint_meter(g, Rect::new(bl, mid - 3.0, br, mid + 3.0), ratio, secondary.with_alpha(170), secondary.with_alpha(40));
                 }
             }
         }
@@ -1240,6 +1254,16 @@ impl App {
                 if !self.icons.get(key).is_some_and(|id| g.icon(id, &self.icons, boxr, opacity)) {
                     g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, boxr, if dir { c.folder } else { c.text_secondary });
                 }
+            }
+            // 「此電腦」：磁碟機的用量長條在圖示下緣
+            if tab.path.is_empty()
+                && let Some(space) = self.drive_space.get(&full)
+            {
+                let secondary = if on_selection { c.selection_text } else { c.text_secondary };
+                let fill = crate::drivespace::bar_color(space, secondary.with_alpha(170), c.error);
+                let w = (boxr.w() * 0.7).max(24.0);
+                let l = boxr.l + (boxr.w() - w) / 2.0;
+                paint_meter(g, Rect::new(l, boxr.b - 6.0, l + w, boxr.b), space.used(), fill, secondary.with_alpha(40));
             }
             // 重新命名中：檔名由輸入框顯示（兩行的檔名不會從框線下露出）
             if renaming == Some(full.as_str()) {

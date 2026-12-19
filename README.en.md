@@ -25,6 +25,7 @@ cargo build --release
   Separate several words with spaces (all must match), `*` `?` wildcards, `"…"` for words containing spaces; `Enter` goes to the containing folder and selects the item, `Ctrl+Enter` opens it
 - Breadcrumb address bar (`Ctrl+L` to type a path); the ⌄ at its right end lists the 20 most recently visited folders
 - Offline network drives: a network folder that can’t be reached (or is slow to answer) shows what was there last time, with the time it was seen; press Retry once it’s back
+- This PC shows each drive’s free space and total size; the usage bar turns red when the drive is nearly full (over 90%)
 - Copy / cut / paste (interoperable with File Explorer), delete to the Recycle Bin, rename (`F2`), new folder (`Ctrl+Shift+N`)
 - Batch rename (`F2` with several items selected): find and replace (text or regular expressions, `$1` references groups, `\w`, `\d`, `\p{Han}` work with CJK), scope (name without extension / extension / whole name),
   numbering `{n}`, `{n:3}` (zero-padded), `{n:3:10}` (starting at 10, counting only matching items), case conversion; live preview with conflicts highlighted
