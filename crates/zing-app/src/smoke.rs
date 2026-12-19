@@ -200,7 +200,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LEFT, VK_MENU, VK_OEM_5, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, ICON_BIG, KillTimer, SendMessageW, SetTimer, WM_ACTIVATE, WM_CHAR, WM_COPYDATA, WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    GetClientRect, ICON_BIG, KillTimer, SendMessageW, SetTimer, WM_ACTIVATE, WM_CHAR, WM_COPYDATA, WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTEXT, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONUP,
 };
 
@@ -5378,6 +5378,47 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         let g = a.grid(a.active_pane, pl.list).ok_or("沒有格狀版面")?;
         if g.cols < 2 { Err(format!("欄數 {}", g.cols)) } else { Ok(()) }
     }));
+    v.push(
+        step("縮圖：新增資料夾後進入命名", |c| {
+            if let Some(p) = with_app(|a| path::join(&a.tab().path, "新增資料夾")) {
+                c.notes.push(("thumb_new_folder", p));
+            }
+            key(c, "cs", letter('n'));
+        }, |c, a| {
+            let p = c.note("thumb_new_folder").ok_or("沒有記下路徑")?.to_string();
+            match &a.edit {
+                Some(e) if matches!(&e.kind, EditKind::Rename { path, .. } if path.eq_ignore_ascii_case(&p)) => Ok(()),
+                _ => Err(format!(
+                    "重新命名框沒有出現（{}；最後一次失去焦點：{:?}）",
+                    if exists(&p) { "磁碟上有新資料夾" } else { "磁碟上沒有新資料夾" },
+                    crate::window::last_edit_blur()
+                )),
+            }
+        })
+        .slow(),
+    );
+    // zing 被停用時開啟輸入框，啟用的過程中輸入框會收到焦點交給自己的 WM_KILLFOCUS（冒煙測試鎖住前景，不會真的停用）
+    v.push(step("重新命名框：焦點交給自己不結束", |_| {
+        if let Some(e) = edit_hwnd() {
+            unsafe {
+                SendMessageW(e, WM_KILLFOCUS, Some(WPARAM(e.0 as usize)), Some(LPARAM(0)));
+            }
+        }
+    }, |c, a| {
+        let p = c.note("thumb_new_folder").ok_or("沒有記下路徑")?;
+        match &a.edit {
+            Some(e) if matches!(&e.kind, EditKind::Rename { path, .. } if path.eq_ignore_ascii_case(p)) => Ok(()),
+            _ => Err("重新命名框關閉了".into()),
+        }
+    }));
+    v.push(step("縮圖：Esc 取消命名並移除新資料夾", |c| {
+        if let Some(e) = edit_hwnd() {
+            key_to(e, "", VK_ESCAPE);
+        }
+        if let Some(p) = c.note("thumb_new_folder").map(str::to_string) {
+            let _ = harness_io(|| std::fs::remove_dir(&p));
+        }
+    }, |_, a| expect("編輯結束", a.edit.is_none(), true)));
     v.push(
         step("縮圖：可見的項目都取得縮圖", |_| {}, |_, a| {
             let n = a.tab().view.len();

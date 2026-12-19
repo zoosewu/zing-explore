@@ -664,6 +664,11 @@ unsafe extern "system" fn edit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 record_edit_blur(parent, HWND(wparam.0 as _));
                 // 切到別的程式時焦點給的是 NULL 或別的執行緒的視窗
                 let to = HWND(wparam.0 as _);
+                // 交給自己不是失去焦點：zing 不是使用中的視窗時開啟輸入框（例：Shell 建立新資料夾時短暫停用了視窗），
+                // SetFocus 先啟用主視窗，WM_ACTIVATE 把焦點放回輸入框，外層的 SetFocus 接著送出交給自己的 WM_KILLFOCUS
+                if to == hwnd {
+                    return DefSubclassProc(hwnd, msg, wparam, lparam);
+                }
                 let own = !to.0.is_null() && GetWindowThreadProcessId(to, None) == windows::Win32::System::Threading::GetCurrentThreadId();
                 if data & edit::KEEP_ON_LEAVE != 0 && !own {
                     return DefSubclassProc(hwnd, msg, wparam, lparam);
