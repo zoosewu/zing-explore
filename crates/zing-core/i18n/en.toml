@@ -1201,3 +1201,4 @@
 "「{name}」正在被其他程式使用，關閉它之後再試一次" = "“{name}” is in use by another program. Close it and try again"
 "「{name}」等 {n} 個檔案正在被 {apps} 使用，關閉它們之後再試一次" = "{n} files including “{name}” are in use by {apps}. Close them and try again"
 "「{name}」等 {n} 個檔案正在被其他程式使用，關閉它們之後再試一次" = "{n} files including “{name}” are in use by another program. Close them and try again"
+"「{name}」裡有檔案正在被 {apps} 使用，關閉它之後再試一次" = "A file in “{name}” is in use by {apps}. Close it and try again"

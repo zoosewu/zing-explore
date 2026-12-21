@@ -3041,6 +3041,84 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         expect("作業", a.jobs.list.len(), 0)?;
         expect("面板", a.jobs.visible, false)
     }));
+    // 資料夾裡的檔案被開著（即使允許共用）時改名、移動資料夾是「存取被拒」：先自己試，說明是誰佔用，不交給 Shell
+    let (busy, free) = (path::join(&d, "佔用的資料夾"), path::join(&d, "沒佔用的資料夾"));
+    let dir_holder: std::rc::Rc<std::cell::RefCell<Option<std::fs::File>>> = Default::default();
+    v.push(
+        step("檔案作業：資料夾裡有開著的檔案時改名，不跳 UAC、說明被誰佔用", {
+            let (busy, free, dir_holder) = (busy.clone(), free.clone(), dir_holder.clone());
+            move |_| {
+                let file = harness_io(|| {
+                    std::fs::create_dir_all(path::join(&busy, "記錄")).ok()?;
+                    std::fs::create_dir_all(&free).ok()?;
+                    let log = path::join(&busy, r"記錄\執行記錄.txt");
+                    std::fs::write(&log, "x").ok()?;
+                    std::fs::File::open(&log).ok()
+                });
+                *dir_holder.borrow_mut() = file;
+                with_app(|a| a.submit_op(crate::shell::FileOp::Rename { path: busy.clone(), new_name: "佔用的資料夾改".into() }));
+            }
+        }, {
+            let busy = busy.clone();
+            move |_, a| {
+                let st = status(a).unwrap_or_default();
+                if !st.contains("「佔用的資料夾」裡有檔案正在被") {
+                    let renamed = exists(&format!("{busy}改"));
+                    let file = exists(&path::join(&busy, r"記錄\執行記錄.txt"));
+                    let last = crate::inuse::TEST_LAST_MOVE.lock().unwrap().clone();
+                    return Err(format!("狀態列：{st}（原名稱 {}、新名稱 {renamed}、檔案 {file}、改名：{last}）", exists(&busy)));
+                }
+                expect("沒有改名", exists(&busy), true)
+            }
+        })
+        .expect_error()
+        .slow(),
+    );
+    v.push(
+        step("檔案作業：同時移動兩個資料夾、其中一個有開著的檔案：都不移動，說明被誰佔用", {
+            let (busy, free, dir_a) = (busy.clone(), free.clone(), dir_a.clone());
+            move |_| {
+                with_app(|a| a.submit_op(crate::shell::FileOp::Transfer { sources: vec![free.clone(), busy.clone()], dest: dir_a.clone(), mov: true }));
+            }
+        }, {
+            let (busy, free) = (busy.clone(), free.clone());
+            move |_, a| {
+                let msg = match job_status(a) {
+                    Some(crate::jobs::JobStatus::Failed(m)) => m,
+                    s => return Err(format!("狀態：{s:?}")),
+                };
+                if !msg.contains("「佔用的資料夾」裡有檔案正在被") {
+                    return Err(format!("說明：{msg}"));
+                }
+                expect("（佔用的, 沒佔用的）還在原處", (exists(&busy), exists(&free)), (true, true))
+            }
+        })
+        .slow(),
+    );
+    v.push(step("檔案作業：關掉佔用的程式後改名資料夾成功（移除測試資料夾）", {
+        let busy = busy.clone();
+        move |_| {
+            dir_holder.borrow_mut().take();
+            with_app(|a| {
+                a.jobs_clear();
+                a.submit_op(crate::shell::FileOp::Rename { path: busy.clone(), new_name: "佔用的資料夾改".into() });
+            });
+        }
+    }, {
+        let (busy, free, d) = (busy.clone(), free.clone(), d.clone());
+        move |_, _| {
+            let renamed = path::join(&d, "佔用的資料夾改");
+            if !exists(&renamed) {
+                return Err("還沒改名".into());
+            }
+            expect("舊名稱", exists(&busy), false)?;
+            harness_io(|| {
+                let _ = std::fs::remove_dir_all(&renamed);
+                let _ = std::fs::remove_dir_all(&free);
+            });
+            Ok(())
+        }
+    }).slow());
 
     v.push(step(
         "命令面板：設定 position = center 時置中",

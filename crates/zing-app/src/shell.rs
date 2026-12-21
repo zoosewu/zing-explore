@@ -177,12 +177,13 @@ impl FileOp {
         }
     }
 
-    /// 作業會刪除（送進資源回收筒或永久刪除）的項目：開始前檢查是否被其他程式佔用（inuse.rs）
-    fn deletes(&self) -> &[String] {
+    /// 作業會刪除（送進資源回收筒、永久刪除、跨磁碟移動時複製後刪除來源）的項目：開始前檢查是否被其他程式佔用（inuse.rs）
+    fn deletes(&self) -> Vec<String> {
         match self {
-            FileOp::Delete { paths, .. } => paths,
-            FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes,
-            _ => &[],
+            FileOp::Delete { paths, .. } => paths.clone(),
+            FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes.clone(),
+            FileOp::Transfer { sources, dest, mov: true } => sources.iter().filter(|s| !same_volume(s, dest)).cloned().collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -273,14 +274,14 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                 // 要刪除的檔案被其他程式佔用：不交給 Shell（它會當成權限不足而跳出 UAC），直接說明是哪個程式
                 let never = AtomicBool::new(false);
                 let cancel_flag = job.as_ref().map_or(&never, |(_, ctl)| &ctl.cancel);
-                let locked = crate::inuse::locked(op.deletes(), cancel_flag);
+                let locked = crate::inuse::locked(&op.deletes(), cancel_flag);
                 let result = if !locked.is_empty() {
                     let msg = crate::inuse::refusal(&locked, &crate::inuse::holders(&locked));
                     Err(windows::core::Error::new(windows::Win32::Foundation::ERROR_SHARING_VIOLATION.to_hresult(), msg))
                 } else {
                     // 每個視窗（包括送出的視窗）暫停要移走的資料夾之下的監看
                     n.pause_all(&vacated);
-                    let result = perform(n.hwnd(), op, sink.as_ref());
+                    let result = perform(n.hwnd(), op, sink.as_ref(), &log);
                     // 改名成功時每個視窗先換掉分頁的路徑再恢復監看（取消、失敗都是 Err），
                     // 不經送出的視窗轉送（它忙碌時，其他視窗的樹狀列監看會先以為資料夾不見了，把分頁移到上層）
                     n.resume_all(&vacated, rename.clone().filter(|_| result.is_ok()));
@@ -591,7 +592,48 @@ fn batch_rename(hwnd: isize, dir: &str, pairs: &[(String, String)], sink: Option
 }
 
 /// 執行一個作業。新資料夾回傳實際建立的名稱。`sink` 為進度回呼（作業佇列的工作才有）
-fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -> Result<Option<String>> {
+/// 資料夾裡有檔案被佔用而不能改名、移動
+fn dir_locked(msg: String) -> windows::core::Error {
+    windows::core::Error::new(windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult(), msg)
+}
+
+/// 同磁碟移動的資料夾先自己移（inuse.rs 的 `move_dir`，Shell 會把被佔用當成沒有權限而跳出 UAC）：回傳還要交給 Shell 的來源。
+/// 有一個被佔用就把已移動的移回去、整個作業不做；移動成功的記進 `log`（復原用，與進度回呼記的相同）
+fn move_dirs_first(sources: Vec<&String>, dest: &str, log: &Mutex<Vec<(String, String)>>) -> Result<Vec<String>> {
+    let mut moved: Vec<(String, String)> = Vec::new();
+    let mut rest = Vec::new();
+    for s in sources {
+        if !same_volume(s, dest) || !crate::inuse::is_plain_dir(s) {
+            rest.push(s.clone());
+            continue;
+        }
+        let to = path::join(dest, path::file_name(s));
+        match crate::inuse::move_dir(s, &to) {
+            crate::inuse::DirMove::Done => moved.push((s.clone(), to)),
+            crate::inuse::DirMove::Shell => rest.push(s.clone()),
+            crate::inuse::DirMove::Locked(msg) => {
+                for (from, to) in moved.iter().rev() {
+                    let _ = crate::inuse::move_dir(to, from);
+                }
+                return Err(dir_locked(msg));
+            }
+        }
+    }
+    log.lock().unwrap().extend(moved);
+    Ok(rest)
+}
+
+fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>, log: &Mutex<Vec<(String, String)>>) -> Result<Option<String>> {
+    if let FileOp::Rename { path: p, new_name } = &op
+        && crate::inuse::is_plain_dir(p)
+        && let Some(dir) = path::parent(p)
+    {
+        match crate::inuse::move_dir(p, &path::join(&dir, new_name)) {
+            crate::inuse::DirMove::Done => return Ok(None),
+            crate::inuse::DirMove::Locked(msg) => return Err(dir_locked(msg)),
+            crate::inuse::DirMove::Shell => {}
+        }
+    }
     if let FileOp::BatchRename { dir, pairs } = &op {
         return batch_rename(hwnd, dir, pairs, sink).map(|()| None);
     }
@@ -615,17 +657,18 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>) -
                 let same_dir = |s: &String| path::parent(s).is_some_and(|p| p.eq_ignore_ascii_case(&dest_path));
                 // 移到原本的資料夾等於沒動作，直接略過
                 let sources: Vec<&String> = sources.iter().filter(|s| !(mov && same_dir(s))).collect();
+                let sources: Vec<String> = if mov { move_dirs_first(sources, &dest_path, log)? } else { sources.into_iter().cloned().collect() };
                 if sources.is_empty() {
                     return Ok(None);
                 }
                 // 複製到同一個資料夾時自動改名（「名稱 - 複製」），與檔案總管相同
                 let mut flags = FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | silent;
-                if !mov && sources.iter().any(|s| same_dir(s)) {
+                if !mov && sources.iter().any(&same_dir) {
                     flags |= FOF_RENAMEONCOLLISION;
                 }
                 fo.SetOperationFlags(flags)?;
                 let dest = shell_item(&dest_path)?;
-                for s in sources {
+                for s in &sources {
                     let item = shell_item(s)?;
                     if mov {
                         fo.MoveItem(&item, &dest, PCWSTR::null(), none_sink)?;

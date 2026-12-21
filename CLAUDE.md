@@ -88,7 +88,10 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   暫停／取消在 Shell 的進度回呼（`shell.rs` 的 `Progress`）中生效。冒煙測試用 `shell::TEST_PROGRESS_DELAY_MS` 放慢複製。
   刪除（`FileOp::deletes`）前在作業執行緒檢查檔案是否被佔用（`inuse.rs`：以寫入＋刪除權限開啟，共用違規就是被佔用；
   資料夾裡最多找 300 ms）：執行中的程式刪除時 Windows 回報存取被拒，Shell 會當成權限不足而跳出 UAC、重試仍失敗，
-  所以被佔用就不交給 Shell，以 Restart Manager 查出佔用的程式（rstrtmgr.dll 延遲載入）直接說明。改名、移動不檢查（執行中的 exe 可以改名）。
+  所以被佔用就不交給 Shell，以 Restart Manager 查出佔用的程式（rstrtmgr.dll 延遲載入）直接說明；跨磁碟移動的來源同樣檢查（複製後要刪除）。
+  資料夾改名、同磁碟移動資料夾：裡面任何檔案被開著（即使允許共用）都是存取被拒，執行中的程式卻不影響，事先猜不準，
+  所以先自己 `MoveFileExW`（`inuse::move_dir`，存取被拒時短暫重試）：成功就完成（移動的記進進度的記錄供復原），
+  存取被拒時查資料夾裡的檔案被誰開著、查到就說明（多個來源時已移動的移回去），查不到或其他錯誤才交給 Shell。
   工作列按鈕的進度（`taskbar.rs`）：作業的狀態改變時 `App::sync_taskbar` 算出進度、有改變才送給專用執行緒呼叫 ITaskbarList3
   （會等 Explorer，不在 UI 執行緒）；超過 5 秒的作業完成時，送出的視窗（`FileOpDone` 的 `job`）不在前景就閃爍。
 - 復原／重做（`undo.rs`，`file.undo`／`file.redo`，Ctrl+Z／Ctrl+Y）：作業完成時檔案作業的執行緒依實際結果產生 `Undo`
