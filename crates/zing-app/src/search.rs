@@ -179,8 +179,10 @@ impl App {
             }
             // 舊版服務不認得搜尋請求
             Ok(Response::Error(e)) if e == indexproto::UNPARSABLE => {
-                r.state = State::Error(tr!("索引服務是舊版，不支援搜尋：在命令面板重新執行「啟用 NTFS 索引服務」更新").into())
+                r.state = State::Error(tr!("索引服務是舊版，不支援搜尋：重新啟動 zing 就會更新").into())
             }
+            // 使用者沒有開啟全磁碟搜尋
+            Ok(Response::Error(e)) if e == indexproto::DISABLED => r.state = State::NoService,
             Ok(Response::Error(e)) => r.state = State::Error(e),
             Ok(_) => r.state = State::Error(tr!("索引服務的回應不符").into()),
             Err(QueryError::NotRunning) => r.state = State::NoService,
@@ -242,7 +244,7 @@ impl App {
                 State::Invalid(words) => tr!("無法解讀：{words}　　{syntax}", words, syntax = zing_core::i18n::tr(SYNTAX)),
                 State::Pending => tr!("搜尋中…").to_string(),
                 State::Done => tr!("找不到符合的項目").to_string(),
-                State::NoService => tr!("全磁碟搜尋需要 NTFS 索引服務：在命令面板執行「啟用 NTFS 索引服務」").to_string(),
+                State::NoService => tr!("全磁碟搜尋沒有開啟：在設定的「系統」開啟 NTFS 索引服務的「全磁碟搜尋」").to_string(),
                 State::Error(e) => tr!("搜尋失敗：{e}", e),
             };
             g.text(&text, Font::Text, Rect::new(row0.l + 10.0, row0.t, row0.r - 10.0, row0.b), c.text_secondary);

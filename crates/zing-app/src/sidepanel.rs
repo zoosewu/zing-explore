@@ -102,6 +102,7 @@ impl Hit {
                 | Hit::SettingsTab(_)
                 | Hit::SettingsButton(_)
                 | Hit::SettingsPanel
+                | Hit::Info(crate::info::InfoAt::Settings(_) | crate::info::InfoAt::Theme(_))
                 | Hit::BarEditRow(_)
                 | Hit::BarEditPart(..)
                 | Hit::BarEditButton(_)
@@ -378,9 +379,14 @@ impl App {
         if let Line::Row(k) = line {
             self.side_reveal(k);
         }
-        let n = self.side_targets(line).len();
+        let targets = self.side_targets(line);
         self.side_cursor.line = line;
-        self.side_cursor.part = part.min(n.saturating_sub(1));
+        self.side_cursor.part = part.min(targets.len().saturating_sub(1));
+        // 鍵盤焦點移到有說明的列：顯示它的 ⓘ
+        if self.side_cursor.visible {
+            let hit = targets.get(self.side_cursor.part).map(|t| t.0.clone());
+            self.sync_focus_info(hit.as_ref());
+        }
         self.invalidate();
     }
 

@@ -23,8 +23,10 @@ pub enum Kind {
     Tabs,
     /// 不是設定值：是否為預設的檔案總管（登錄中的狀態，見 zing-app 的 defaultapp.rs）
     DefaultApp,
-    /// 不是設定值：NTFS 索引服務是否已安裝（開關：開＝安裝、關＝確認後移除；下方顯示服務的狀態，見 zing-app 的 index.rs）
-    IndexService,
+    /// 不是設定值：NTFS 索引服務的一項功能（開關，各需要一次 UAC：資料夾大小、全磁碟搜尋；兩項都關閉＝確認後移除服務；
+    /// 全磁碟搜尋下方顯示服務的狀態，見 zing-app 的 index.rs）
+    IndexSizes,
+    IndexSearch,
     /// 不是設定值：「關於」的名稱與版本（「檢查更新」）、一句話介紹、更新的狀態（三列，見 zing-app 的 update.rs）
     About,
     /// 不是設定值：版本說明、原始碼、回報問題、授權的連結
@@ -42,7 +44,7 @@ pub struct Pref {
     /// 分頁中的副標題（同一個副標題的項目排在一起；空字串是沒有副標題）
     pub section: &'static str,
     pub label: &'static str,
-    /// 顯示在名稱下方的說明（可為空；以 \n 分成多行）
+    /// 說明：名稱右側的 ⓘ，游標停住時顯示（可為空；以 \n 分成多行）
     pub hint: &'static str,
     pub kind: Kind,
 }
@@ -198,10 +200,18 @@ pub const PREFS: &[Pref] = &[
     Pref {
         key: "",
         group: SYSTEM,
-        section: tr_key!("資料夾大小"),
-        label: tr_key!("NTFS 索引服務（建議）"),
-        hint: tr_key!("資料夾大小立即顯示，不必逐一掃描每個子資料夾\n全磁碟搜尋：數百萬個檔案也能即時找到\n安裝、移除需要系統管理員權限（會跳出 UAC）"),
-        kind: Kind::IndexService,
+        section: tr_key!("NTFS 索引服務"),
+        label: tr_key!("資料夾大小"),
+        hint: tr_key!("立即顯示資料夾大小與樹狀列的子資料夾，不必逐一掃描\n索引服務以系統帳號讀取本機 NTFS 磁碟的檔案表，只回答你能開啟的資料夾\n兩項都關閉時移除服務"),
+        kind: Kind::IndexSizes,
+    },
+    Pref {
+        key: "",
+        group: SYSTEM,
+        section: tr_key!("NTFS 索引服務"),
+        label: tr_key!("全磁碟搜尋"),
+        hint: tr_key!("數百萬個檔案也能即時找到（Ctrl+F）\n索引服務會記住所有檔案的名稱，只回傳你能開啟的資料夾中的項目\n兩項都關閉時移除服務"),
+        kind: Kind::IndexSearch,
     },
     Pref {
         key: "folder_sizes.auto",
@@ -226,6 +236,19 @@ pub const PREFS: &[Pref] = &[
     Pref { key: "", group: ABOUT, section: "", label: "", hint: "", kind: Kind::AboutLinks },
     Pref { key: "", group: ABOUT, section: tr_key!("作者的其他專案"), label: "", hint: "", kind: Kind::OtherProjects },
 ];
+
+impl Pref {
+    /// 改變它需要系統管理員權限（會跳出 UAC）
+    pub fn needs_uac(&self) -> bool {
+        matches!(self.kind, Kind::IndexSizes | Kind::IndexSearch)
+    }
+
+    /// 顯示的名稱：需要 UAC 的在後面註明（使用者知道自己給了什麼權限）
+    pub fn title(&self) -> String {
+        let label = crate::i18n::tr(self.label);
+        if self.needs_uac() { tr!("{label}（需要 UAC）", label) } else { label.to_string() }
+    }
+}
 
 /// 設定的分類（`Pref::group`，依 `PREFS` 中第一次出現的順序）
 pub fn groups() -> Vec<&'static str> {

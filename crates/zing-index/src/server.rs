@@ -33,7 +33,7 @@ use windows::Win32::System::Pipes::{
 };
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
 use windows::core::PCWSTR;
-use zing_core::indexproto::{self, Request, Response, SearchItem, VolumeStatus};
+use zing_core::indexproto::{self, Features, Request, Response, SearchItem, VolumeStatus};
 use zing_core::namequery::{self, NameQuery, SortKey};
 use zing_core::ntfs::{self, Record};
 use zing_core::text::wide_z;
@@ -66,6 +66,8 @@ pub struct Server {
     stop: AtomicBool,
     /// 主控台模式：記錄同時印到標準錯誤
     pub console: bool,
+    /// 使用者開啟的功能（啟動時讀登錄；改變時 `--install` 重新啟動服務）
+    features: Features,
 }
 
 /// 快照與記錄檔的資料夾：服務帳號 LocalSystem 的 %LOCALAPPDATA%\zing-explore。
@@ -146,7 +148,7 @@ pub fn ntfs_fixed_volumes() -> Vec<(char, u32)> {
 
 impl Server {
     pub fn new(console: bool) -> Self {
-        Server { console, ..Default::default() }
+        Server { console, features: Features::installed().unwrap_or(Features::ALL), ..Default::default() }
     }
 
     pub fn stopping(&self) -> bool {
@@ -249,8 +251,9 @@ impl Server {
             };
             // MFT 只會變大；快照的記錄數不應超過目前的兩倍（損毀的檔案不能讓我們配置過多記憶體）
             let mut usn = match self.load(vol, v.record_count().saturating_mul(2)) {
-                Some((idx, (id, usn))) if id == journal.id && usn >= journal.first => {
+                Some((mut idx, (id, usn))) if id == journal.id && usn >= journal.first => {
                     self.log(&format!("{}: 載入快照，從變更日誌接續", vol.letter));
+                    idx.set_file_names(self.features.search);
                     self.set(vol, State::Ready(idx));
                     usn
                 }
@@ -259,7 +262,9 @@ impl Server {
                     let start = journal.next;
                     let t = Instant::now();
                     match v.scan(epoch_now(), &self.stop, |p| self.set(vol, State::Scanning(p))) {
-                        Ok(idx) => {
+                        Ok(mut idx) => {
+                            // 沒有全磁碟搜尋：不保留檔案名稱
+                            idx.set_file_names(self.features.search);
                             self.log(&format!(
                                 "{}: 索引完成：{} 筆記錄、{} 個資料夾、約 {} MB、{} ms",
                                 vol.letter,
@@ -319,7 +324,7 @@ impl Server {
 
     /// 執行服務直到停止：開始為所有本機 NTFS 固定磁碟建立索引，並回答查詢
     pub fn run(self: &Arc<Self>) {
-        self.log("服務啟動");
+        self.log(&format!("服務啟動（功能：{}）", self.features.to_arg()));
         for (c, serial) in ntfs_fixed_volumes() {
             self.add_volume(c, serial);
         }
@@ -403,6 +408,9 @@ impl Server {
         }
         let resp = match std::str::from_utf8(&buf[..n as usize]).ok().and_then(Request::decode) {
             Some(Request::Status) => self.status(),
+            // 使用者沒有開啟的功能不回答
+            Some(Request::Children { .. }) if !self.features.sizes => Response::Error(indexproto::DISABLED.into()),
+            Some(Request::Search { .. }) if !self.features.search => Response::Error(indexproto::DISABLED.into()),
             Some(Request::Children { path, since }) => self.children(pipe, &path, since),
             Some(Request::Search { query, limit }) => self.search(pipe, &query, limit),
             Some(Request::Version) => Response::Version(indexproto::SERVICE_VERSION),

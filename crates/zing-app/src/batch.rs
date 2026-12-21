@@ -67,7 +67,6 @@ pub struct BatchLayout {
     pub labels: [Rect; 2],
     pub inputs: [Rect; 2],
     pub chips: [Rect; 4],
-    pub help: Rect,
     pub rows: Vec<Rect>,
     pub footer: Rect,
     pub run: Rect,
@@ -160,12 +159,13 @@ impl App {
         let width = WIDTH.min(w - 32.0).max(320.0);
         let rh = self.row_h();
         let field_h = (rh + 8.0).max(28.0);
-        let full = PAD + rh + 8.0 + 2.0 * (field_h + 6.0) + rh + 4.0 + rh + 6.0 + ROWS as f32 * rh + 8.0 + rh + 8.0 + PAD;
+        let full = PAD + rh + 8.0 + 2.0 * (field_h + 6.0) + rh + 6.0 + ROWS as f32 * rh + 8.0 + rh + 8.0 + PAD;
         let l = ((w - width) / 2.0).round();
         let t = ((h - full) / 2.0).max(6.0).round();
         let inner_l = l + PAD;
         let inner_r = l + width - PAD;
-        let label_w = 72.0;
+        // 名稱與「取代為」右側的 ⓘ 放得下
+        let label_w = [tr!("搜尋"), tr!("取代為")].iter().map(|s| self.gfx.measure(s, Font::Text)).fold(0.0, f32::max).max(40.0) + 32.0;
         let title = Rect::new(inner_l, t + PAD, inner_r, t + PAD + rh);
         let mut y = title.b + 8.0;
         let mut labels = [Rect::default(); 2];
@@ -184,8 +184,6 @@ impl App {
             chips[k] = Rect::new(x, y, x + cw, y + rh);
             x += cw + 6.0;
         }
-        y += rh + 4.0;
-        let help = Rect::new(inner_l + label_w, y, inner_r, y + rh);
         y += rh + 6.0;
         let rows: Vec<Rect> = (0..ROWS).map(|i| Rect::new(inner_l, y + i as f32 * rh, inner_r, y + (i + 1) as f32 * rh)).collect();
         y += ROWS as f32 * rh + 8.0;
@@ -198,12 +196,24 @@ impl App {
             labels,
             inputs,
             chips,
-            help,
             rows,
             footer,
             run,
             cancel,
         })
+    }
+
+    /// 「取代為」右側的 ⓘ：寫法的說明與位置
+    pub fn batch_info(&self) -> Option<(String, Rect)> {
+        let (b, lay) = (self.batch.as_ref()?, self.batch_layout()?);
+        let help = if b.rule.regex {
+            tr!("{n} 編號、{n:3} 補零、{n:3:10} 從 10 開始；$1、${名稱} 引用群組；Alt+R/C/E/U 切換選項")
+        } else {
+            tr!("搜尋空白時以「取代為」當作新名稱；{n} 編號、{n:3} 補零、{n:3:10} 從 10 開始；Alt+R/C/E/U 切換選項")
+        };
+        let label = lay.labels[1];
+        let r = self.info_rect(tr!("取代為"), Font::Text, label.l, label.r - 4.0, label);
+        Some((help.to_string(), r))
     }
 
     /// 面板開啟時的點擊判定：面板外為 Hit::None（點擊會取消）
@@ -214,6 +224,9 @@ impl App {
         }
         if let Some(i) = lay.chips.iter().position(|r| r.contains(x, y)) {
             return Some(Hit::BatchChip(i));
+        }
+        if self.batch_info().is_some_and(|(_, r)| r.contains(x, y)) {
+            return Some(Hit::Info(crate::info::InfoAt::Batch));
         }
         if let Some(i) = lay.inputs.iter().position(|r| r.contains(x, y)) {
             return Some(Hit::BatchField(i));
@@ -356,12 +369,9 @@ impl App {
             let col = if on[k] { c.selection_text } else { c.text };
             g.text(texts[k], Font::Small, Rect::new(r.l + 12.0, r.t, r.r - 6.0, r.b), col);
         }
-        let help = if b.rule.regex {
-            tr!("{n} 編號、{n:3} 補零、{n:3:10} 從 10 開始；$1、${名稱} 引用群組；Alt+R/C/E/U 切換選項")
-        } else {
-            tr!("搜尋空白時以「取代為」當作新名稱；{n} 編號、{n:3} 補零、{n:3:10} 從 10 開始；Alt+R/C/E/U 切換選項")
-        };
-        g.text(help, Font::Small, lay.help, c.text_secondary);
+        if let Some((_, r)) = self.batch_info() {
+            self.paint_info(r, crate::info::InfoAt::Batch);
+        }
 
         // 預覽：舊名稱 → 新名稱（有問題的顯示原因）
         match &b.plan {

@@ -4,7 +4,8 @@
 //!
 //! - 上方是分頁（`prefs::groups()`：一般、外觀、命令列、系統），分頁中依副標題（`Pref::section`）分組。
 //! - 自訂主題、自訂命令列、快速鍵等編輯器從這裡開啟時記住分頁（`App::side_return`），完成或 Esc 後回到這裡。
-//!   移除 NTFS 索引服務先確認（`App::confirm`）。
+//!   關閉 NTFS 索引服務的最後一項功能（移除服務）先確認（`App::confirm`）。
+//! - 說明在名稱右側的 ⓘ（info.rs）：游標停住或鍵盤焦點移到那一列時顯示；需要 UAC 的項目名稱後面註明（`Pref::title`）。
 //! - 選項（語言、主題、位置）：點一下開啟下拉選單；開關：點一下切換；文字：點一下輸入，Enter 確定。
 //! - 緩慢的右鍵選單擴充功能（`Kind::SlowList`）：表格逐一切換是否照樣放在第一層；「隱藏緩慢的擴充功能項目」
 //!   關閉時表格以灰階顯示、不能切換。表格的內容在進入分類時於背景讀取（`shellext::slow_list`）。
@@ -70,8 +71,6 @@ pub enum Row {
     /// 副標題（`Pref::section`）
     Section(&'static str),
     Field(usize),
-    /// 欄位的說明（小字）的第 n 行
-    Hint(usize, usize),
     /// 欄位目前的狀態（NTFS 索引服務：各磁碟的索引；緊接在欄位下方）
     Status(usize),
     /// 緩慢的擴充功能表格（`Kind::SlowList` 的欄位）：欄名、第 k 個擴充功能、沒有項目
@@ -150,12 +149,9 @@ impl SettingsPage {
                 _ => {}
             }
             out.push(Row::Field(i));
-            if p.kind == Kind::IndexService {
+            // 索引服務的狀態在它的最後一項功能下方
+            if p.kind == Kind::IndexSearch {
                 out.push(Row::Status(i));
-            }
-            if !p.hint.is_empty() {
-                let lines = zing_core::i18n::tr(p.hint).lines().count().max(1);
-                out.extend((0..lines).map(|n| Row::Hint(i, n)));
             }
             if p.kind == Kind::SlowList {
                 if self.slow.is_empty() {
@@ -236,7 +232,7 @@ impl App {
         self.side_cursor.line = Line::Top(0);
         self.side_cursor.part = tab;
         let group = groups.get(tab).copied();
-        if PREFS.iter().any(|p| Some(p.group) == group && p.kind == Kind::IndexService) {
+        if PREFS.iter().any(|p| Some(p.group) == group && p.kind == Kind::IndexSizes) {
             self.refresh_index_info();
         }
         if PREFS.iter().any(|p| Some(p.group) == group && p.kind == Kind::SlowList) {
@@ -453,7 +449,12 @@ impl App {
                             return Hit::SettingsRow(k);
                         }
                     }
-                    Some(Row::Field(_)) => return Hit::SettingsRow(k),
+                    Some(Row::Field(_)) => {
+                        if self.settings_info(k).is_some_and(|(_, r)| r.contains(x, y)) {
+                            return Hit::Info(crate::info::InfoAt::Settings(k));
+                        }
+                        return Hit::SettingsRow(k);
+                    }
                     Some(Row::Slow(..)) if self.slow_table_enabled() => return Hit::SettingsRow(k),
                     // 其他專案：卡片的任何一列都算第一列（鍵盤目標也在第一列）
                     Some(&Row::Project(i, g, n)) => {
@@ -473,6 +474,34 @@ impl App {
             }
         }
         Hit::SettingsPanel
+    }
+
+    /// 第 k 列名稱右側的 ⓘ：說明與位置（沒有說明的列是 None）
+    pub fn settings_info(&self, k: usize) -> Option<(String, Rect)> {
+        let panel = self.layout.side_panel?;
+        let page = self.settings_page()?;
+        let Row::Field(i) = *page.rows().get(k)? else { return None };
+        let p = &PREFS[i];
+        let mut hint = zing_core::i18n::tr(p.hint).to_string();
+        match (&p.kind, &self.default_app) {
+            (Kind::SlowList, _) if !self.slow_table_enabled() => {
+                hint = tr!("「隱藏緩慢的擴充功能項目」關閉時，全部照樣放在第一層").to_string();
+            }
+            (Kind::DefaultApp, Some(crate::defaultapp::Status::Other(exe))) => {
+                hint = format!("{hint}\n{}", tr!("目前是另一個位置的 zing：{exe}；開啟後改成這一個", exe));
+            }
+            _ => {}
+        }
+        if hint.is_empty() {
+            return None;
+        }
+        let (rr, value) = self.settings_row_rects(self.settings_layout(panel).list, k, page.scroll);
+        let (font, max_r) = match p.kind {
+            Kind::SlowList => (Font::Bold, rr.r),
+            Kind::Action(_) => (Font::Text, rr.r - 24.0),
+            _ => (Font::Text, value.l - 6.0),
+        };
+        Some((hint, self.info_rect(&p.title(), font, rr.l + 8.0, max_r, rr)))
     }
 
     /// 鍵盤焦點的目標（`side_targets`）：上方是分頁列，下方是「關閉」
@@ -540,7 +569,8 @@ impl App {
                             self.set_pref(i, tabs.join("|"));
                         }
                         Kind::DefaultApp => self.toggle_default_app(),
-                        Kind::IndexService => self.toggle_index_service(),
+                        Kind::IndexSizes => self.toggle_index_feature(false),
+                        Kind::IndexSearch => self.toggle_index_feature(true),
                         Kind::SlowList | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
                     },
                     Some(Row::Slow(i, e)) if self.slow_table_enabled() => {
@@ -751,29 +781,22 @@ impl App {
                     }
                 }
                 Row::Status(_) => {
-                    let (text, error) = match (&self.index_note, self.index_installed) {
+                    let (text, error) = match (&self.index_note, self.index_features) {
                         (Some((t, e)), _) => (t.clone(), *e),
                         (None, None) => (tr!("查詢中…").to_string(), false),
                         (None, Some(_)) => (String::new(), false),
                     };
                     g.text(&text, Font::Small, Rect::new(rr.l + 8.0, rr.t, rr.r - 6.0, rr.b), if error { c.error } else { c.text })
                 }
-                Row::Hint(i, n) => {
-                    let hint = match (&PREFS[i].kind, &self.default_app) {
-                        (Kind::SlowList, _) if !slow_on => tr!("「隱藏緩慢的擴充功能項目」關閉時，全部照樣放在第一層").to_string(),
-                        (Kind::DefaultApp, Some(crate::defaultapp::Status::Other(exe))) => {
-                            tr!("目前是另一個位置的 zing：{exe}；開啟後改成這一個", exe)
-                        }
-                        _ => zing_core::i18n::tr(PREFS[i].hint).to_string(),
-                    };
-                    let line = hint.lines().nth(n).unwrap_or("");
-                    g.text(line, Font::Small, Rect::new(rr.l + 8.0, rr.t, rr.r - 6.0, rr.b), c.text_secondary)
-                }
                 Row::Field(i) => {
                     let p = &PREFS[i];
+                    let info = self.settings_info(k);
+                    if let Some((_, r)) = info {
+                        self.paint_info(r, crate::info::InfoAt::Settings(k));
+                    }
                     if p.kind == Kind::SlowList {
                         let color = if slow_on { c.text } else { c.text_secondary };
-                        g.text(zing_core::i18n::tr(p.label), Font::Bold, Rect::new(rr.l + 8.0, rr.t + 2.0, rr.r, rr.b), color);
+                        g.text(&p.title(), Font::Bold, Rect::new(rr.l + 8.0, rr.t + 2.0, rr.r, rr.b), color);
                         continue;
                     }
                     if hover && self.field_button(i, rr).is_none() {
@@ -781,7 +804,7 @@ impl App {
                     }
                     let action = matches!(p.kind, Kind::Action(_));
                     let label_r = if action { rr.r - 24.0 } else { value.l - 6.0 };
-                    g.text(zing_core::i18n::tr(p.label), Font::Text, Rect::new(rr.l + 8.0, rr.t, label_r, rr.b), c.text);
+                    g.text(&p.title(), Font::Text, Rect::new(rr.l + 8.0, rr.t, label_r, rr.b), c.text);
                     let v = self.config.pref_value(p.key);
                     let vr = Rect::new(value.l, rr.t, rr.r - 6.0, rr.b);
                     match p.kind {
@@ -811,9 +834,9 @@ impl App {
                             g.text(&text, Font::Text, Rect::new(vr.l, rr.t, button.l - 8.0, rr.b), c.text_secondary);
                             self.paint_button(button, USE_CURRENT_TABS, false, hover);
                         }
-                        Kind::IndexService => {
-                            let on = self.index_installed == Some(true);
-                            let right = self.paint_switch(rr, vr.l, on, self.index_installed.is_some());
+                        Kind::IndexSizes | Kind::IndexSearch => {
+                            let on = self.index_features.is_some_and(|f| if p.kind == Kind::IndexSearch { f.search } else { f.sizes });
+                            let right = self.paint_switch(rr, vr.l, on, self.index_features.is_some());
                             let label = if on { tr!("開") } else { tr!("關") };
                             g.text(label, Font::Text, Rect::new(right + 8.0, rr.t, vr.r, rr.b), c.text_secondary);
                         }

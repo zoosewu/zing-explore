@@ -73,6 +73,8 @@ pub struct VolumeIndex {
     garbage: usize,
     dirs: HashMap<u32, Dir>,
     epoch: u64,
+    /// 保留檔案（非資料夾）的名稱：只有全磁碟搜尋用得到，關閉時省下大部分的名稱記憶體
+    file_names: bool,
 }
 
 /// 搜尋到的一個項目
@@ -127,6 +129,23 @@ impl VolumeIndex {
             garbage: 0,
             dirs: HashMap::new(),
             epoch,
+            file_names: true,
+        }
+    }
+
+    /// 是否保留檔案的名稱（預設保留）；不保留時拿掉已有的檔案名稱。資料夾的名稱一定保留（子資料夾清單、路徑）
+    pub fn set_file_names(&mut self, keep: bool) {
+        self.file_names = keep;
+        if keep {
+            return;
+        }
+        for f in 0..self.flags.len() {
+            if self.flags[f] & DIR == 0 {
+                self.clear_name(f);
+            }
+        }
+        if self.garbage > 0 {
+            self.compact();
         }
     }
 
@@ -366,8 +385,8 @@ impl VolumeIndex {
         };
         self.parent[f] = parent;
         match r.names.iter().find(|n| n.parent == parent as u64) {
-            Some(n) => self.set_name(f, &n.name),
-            None => self.clear_name(f),
+            Some(n) if r.dir || self.file_names => self.set_name(f, &n.name),
+            _ => self.clear_name(f),
         }
         if r.dir {
             let epoch = self.epoch;
@@ -650,7 +669,7 @@ impl VolumeIndex {
                 dirs.insert(f as u32, Dir::default());
             }
         }
-        let mut idx = VolumeIndex { parent, size, mtime, flags, name_at, names, garbage: 0, dirs, epoch };
+        let mut idx = VolumeIndex { parent, size, mtime, flags, name_at, names, garbage: 0, dirs, epoch, file_names: true };
         idx.finish();
         Ok((idx, (id, usn)))
     }
@@ -703,6 +722,23 @@ mod tests {
         let mut n: Vec<String> = v.children(frn).unwrap().into_iter().map(|c| c.name).collect();
         n.sort();
         n
+    }
+
+    #[test]
+    fn without_file_names_keeps_sizes_and_folder_names() {
+        let mut v = sample();
+        let before = v.memory();
+        v.set_file_names(false);
+        assert!(v.memory() < before);
+        assert_eq!(v.name(31), "");
+        assert_eq!(v.name(21), "a1");
+        assert_eq!(names(&v, ROOT), vec!["a", "h", "j"]);
+        assert_eq!(v.dir(20).unwrap().0, Totals { bytes: 162, files: 4, dirs: 1 });
+        // 之後的變動也不記檔案名稱
+        let r = Builder::file(38).name(21, "new", 1).data(&[0; 3]).parse().unwrap();
+        v.update(38, Some(&r));
+        assert_eq!(v.name(38), "");
+        assert_eq!(v.dir(21).unwrap().0.bytes, 153);
     }
 
     #[test]

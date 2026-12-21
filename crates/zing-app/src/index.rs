@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zing_core::dirsize::DirSize;
-use zing_core::indexproto::{self, QueryError, Request, Response};
+use zing_core::indexproto::{self, Features, QueryError, Request, Response};
 use zing_core::text::{natural_cmp, wide_z};
 
 use crate::app::App;
@@ -48,7 +48,8 @@ pub fn subdirs(path: &str, show_hidden: bool) -> Option<Children> {
 /// zing-index 的操作（以 UAC 執行）
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
-    Install,
+    /// 安裝，或改變已安裝的服務開啟的功能
+    Install(Features),
     /// 已安裝的服務比較舊（版號）
     Update(u32),
     Uninstall,
@@ -115,10 +116,7 @@ impl App {
             Ok(_) | Err(_) => {
                 if matches!(result, Err(QueryError::NotRunning)) && !self.sizes.hinted {
                     self.sizes.hinted = true;
-                    self.set_status(
-                        tr!("提示：啟用 NTFS 索引服務可立即顯示所有資料夾大小（命令面板：啟用 NTFS 索引服務）"),
-                        false,
-                    );
+                    self.set_status(tr!("提示：在設定的「系統」開啟 NTFS 索引服務的「資料夾大小」，就能立即顯示所有資料夾的大小"), false);
                 }
                 self.sizes.index_touched.remove(&parent_key);
                 self.fallback_sizes(&parent);
@@ -166,18 +164,21 @@ impl App {
         });
     }
 
-    /// 在背景查詢索引服務是否已安裝（設定、歡迎畫面的開關）；隔離模式不使用索引：一開始視為沒有安裝，
-    /// 之後保留開關切換的結果（只在記憶體中）
-    pub fn query_index_installed(&mut self) {
+    /// 在背景查詢索引服務開啟的功能（設定、歡迎畫面的開關；沒有安裝時全部關閉）；隔離模式不使用索引：
+    /// 一開始視為沒有安裝，之後保留開關切換的結果（只在記憶體中）
+    pub fn query_index_features(&mut self) {
         if self.isolated {
-            if self.index_installed.is_none() {
-                self.on_index_installed(false);
+            if self.index_features.is_none() {
+                self.on_index_features(Features::NONE);
             }
             return;
         }
         let n = self.notifier.clone();
         self.index_pool().spawn(move || {
-            n.send(Msg::IndexInstalled(indexproto::installed_version(&indexproto::query(&Request::Version)).is_some()));
+            let installed = indexproto::installed_version(&indexproto::query(&Request::Version)).is_some();
+            // 版號 5 以前安裝的服務沒有記錄功能：全部開啟
+            let features = if installed { Features::installed().unwrap_or(Features::ALL) } else { Features::NONE };
+            n.send(Msg::IndexFeatures(features));
         });
     }
 
@@ -188,20 +189,20 @@ impl App {
     /// 命令：index.install、index.uninstall、index.status（開啟設定的「NTFS 索引服務」，狀態顯示在開關下方）
     pub fn index_command(&mut self, cmd: &str) {
         match cmd {
-            "index.install" => self.run_index_tool(Tool::Install),
+            "index.install" => self.run_index_tool(Tool::Install(Features::ALL)),
             "index.uninstall" => self.run_index_tool(Tool::Uninstall),
-            _ => self.open_settings_on(zing_core::prefs::Kind::IndexService),
+            _ => self.open_settings_on(zing_core::prefs::Kind::IndexSizes),
         }
     }
 
     /// 重新查詢是否已安裝與服務的狀態（設定切到有「NTFS 索引服務」的分頁、安裝或移除之後）
     pub fn refresh_index_info(&mut self) {
-        self.query_index_installed();
+        self.query_index_features();
         self.index_status();
     }
 
-    pub fn on_index_installed(&mut self, installed: bool) {
-        self.index_installed = Some(installed);
+    pub fn on_index_features(&mut self, features: Features) {
+        self.index_features = Some(features);
         self.invalidate();
     }
 
@@ -210,32 +211,41 @@ impl App {
         self.invalidate();
     }
 
-    /// 設定與歡迎畫面的開關：開＝安裝（UAC），關＝確認後移除。隔離模式只在記憶體中切換
-    pub fn toggle_index_service(&mut self) {
-        let Some(on) = self.index_installed else { return };
-        if on {
-            self.confirm(tr!("確定要移除 NTFS 索引服務嗎？\n資料夾大小改回逐一掃描，全磁碟搜尋無法使用"), tr_key!("移除"), |a| {
-                a.set_index_service(false)
-            });
+    /// 設定的開關：開啟或關閉一項功能（`search`：全磁碟搜尋，否則資料夾大小），每次都經 UAC；
+    /// 關閉最後一項就是移除服務，先確認
+    pub fn toggle_index_feature(&mut self, search: bool) {
+        let Some(mut next) = self.index_features else { return };
+        if search {
+            next.search = !next.search;
         } else {
-            self.set_index_service(true);
+            next.sizes = !next.sizes;
+        }
+        if next.any() {
+            self.set_index_features(next);
+        } else {
+            self.confirm(tr!("確定要移除 NTFS 索引服務嗎？\n資料夾大小改回逐一掃描，全磁碟搜尋無法使用"), tr_key!("移除"), |a| {
+                a.set_index_features(Features::NONE)
+            });
         }
     }
 
-    /// 安裝或移除（已確認過）；隔離模式不跳出 UAC，只在記憶體中切換
-    pub fn set_index_service(&mut self, on: bool) {
+    /// 讓服務只開啟這些功能（已確認過）：沒有安裝就安裝，全部關閉就移除；隔離模式不跳出 UAC，只在記憶體中切換
+    pub fn set_index_features(&mut self, features: Features) {
+        if self.index_features == Some(features) {
+            return;
+        }
         if self.isolated {
-            self.on_index_installed(on);
+            self.on_index_features(features);
             self.index_status();
             return;
         }
-        self.run_index_tool(if on { Tool::Install } else { Tool::Uninstall });
+        self.run_index_tool(if features.any() { Tool::Install(features) } else { Tool::Uninstall });
     }
 
     fn index_status(&mut self) {
         // 隔離模式不連到服務：依開關（只在記憶體中）顯示
         if self.isolated {
-            let text = if self.index_installed == Some(true) { tr!("已啟用") } else { tr!("沒有啟用") };
+            let text = if self.index_features.is_some_and(Features::any) { tr!("已啟用") } else { tr!("沒有啟用") };
             self.on_index_status(text.to_string(), false);
             return;
         }
@@ -275,7 +285,7 @@ impl App {
         }
         self.set_status(
             match tool {
-                Tool::Install => tr!("正在啟用索引服務（需要系統管理員權限）…").to_string(),
+                Tool::Install(_) => tr!("正在設定索引服務（需要系統管理員權限）…").to_string(),
                 Tool::Update(v) => tr!("索引服務是舊版（版號 {v}，最新 {latest}），正在更新：請在 UAC 視窗確認", v, latest),
                 Tool::Uninstall => tr!("正在移除索引服務…").to_string(),
             },
@@ -285,11 +295,16 @@ impl App {
         // 直接以系統管理員身分（UAC）執行 zing-index，等它結束並依結束代碼回報；
         // 不用 std::process::Command（會多帶約 0.1 MB 的程式碼進執行檔）
         std::thread::spawn(move || {
-            let arg = if tool == Tool::Uninstall { "--uninstall" } else { "--install" };
-            let (text, error) = match run_elevated(&exe.to_string_lossy(), arg) {
+            // 自動更新不指定功能：服務維持使用者原本開啟的
+            let arg = match tool {
+                Tool::Install(f) => format!("--install --features={}", f.to_arg()),
+                Tool::Update(_) => "--install".into(),
+                Tool::Uninstall => "--uninstall".into(),
+            };
+            let (text, error) = match run_elevated(&exe.to_string_lossy(), &arg) {
                 Ok(0) => (
                     match tool {
-                        Tool::Install => tr!("已啟用索引服務，正在建立索引").to_string(),
+                        Tool::Install(_) => tr!("已設定索引服務，正在建立索引").to_string(),
                         Tool::Update(_) => tr!("已更新索引服務（版號 {latest}）", latest),
                         Tool::Uninstall => tr!("已移除索引服務").to_string(),
                     },

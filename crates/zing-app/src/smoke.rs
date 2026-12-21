@@ -995,6 +995,57 @@ fn theme_pos(want: crate::themepanel::Row, pick: impl Fn(&crate::themepanel::Row
     .flatten()
 }
 
+/// 主題編輯器某個欄位標題右側 ⓘ 的中心
+fn theme_info_pos(label: &str) -> Option<(f32, f32)> {
+    let want = crate::themepanel::Row::Field(theme_field(label));
+    theme_pos(want, |_| (0.0, 0.0))?;
+    with_app(|a| {
+        let k = a.theme_rows().iter().position(|r| *r == want)?;
+        a.info_tip(crate::info::InfoAt::Theme(k)).map(|(_, r)| mid(r))
+    })
+    .flatten()
+}
+
+/// 設定頁某個設定標題右側 ⓘ 的中心
+fn settings_info_pos(kind: zing_core::prefs::Kind) -> Option<(f32, f32)> {
+    let i = zing_core::prefs::PREFS.iter().position(|p| p.kind == kind)?;
+    settings_pos(crate::prefspage::Row::Field(i), false)?;
+    with_app(|a| {
+        let k = a.settings_page()?.rows().iter().position(|r| *r == crate::prefspage::Row::Field(i))?;
+        a.info_tip(crate::info::InfoAt::Settings(k)).map(|(_, r)| mid(r))
+    })
+    .flatten()
+}
+
+/// 截圖用：不送滑鼠訊息（不會收到 WM_MOUSELEAVE），直接把游標所在設成 ⓘ 並顯示提示
+fn show_info(a: &mut App, at: crate::info::InfoAt) {
+    a.layout = a.compute_layout();
+    let hit = crate::view::Hit::Info(at);
+    a.update_tip(&hit);
+    a.hover = hit;
+    a.on_tip_timer();
+}
+
+/// 截圖 `name`，提示被真實游標補送的 WM_MOUSEMOVE 換掉時重新設定、等下一輪
+fn info_screenshot(c: &mut Ctx, a: &mut App, at: crate::info::InfoAt, name: &str) -> Result<(), String> {
+    if !a.tip.as_ref().is_some_and(|t| t.shown && t.hit == crate::view::Hit::Info(at)) {
+        show_info(a, at);
+        return Err("提示被游標換掉，重新設定".into());
+    }
+    screenshot(c, name)
+}
+
+fn settings_info_at(a: &App, kind: zing_core::prefs::Kind) -> crate::info::InfoAt {
+    let i = zing_core::prefs::PREFS.iter().position(|p| p.kind == kind).unwrap_or(0);
+    let k = a.settings_page().and_then(|p| p.rows().iter().position(|r| *r == crate::prefspage::Row::Field(i))).unwrap_or(0);
+    crate::info::InfoAt::Settings(k)
+}
+
+/// 目前顯示的提示文字（沒有顯示時是空字串）
+fn shown_tip() -> String {
+    with_app(|a| a.tip.as_ref().filter(|t| t.shown).map(|t| t.text.joined())).flatten().unwrap_or_default()
+}
+
 fn theme_field(label: &str) -> usize {
     zing_core::theme::FIELDS.iter().position(|f| f.label == label).expect("沒有這個欄位")
 }
@@ -3639,37 +3690,69 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     v.push(step("設定：再點一次還原為 Windows 檔案總管", move |c| click(c, "", default_app_pos()), |_, a| {
         expect("狀態", a.default_app.clone(), Some(crate::defaultapp::Status::Off))
     }));
-    let index_pos = || {
-        let i = zing_core::prefs::PREFS.iter().position(|p| p.kind == zing_core::prefs::Kind::IndexService)?;
+    use zing_core::indexproto::Features;
+    use zing_core::prefs::Kind as IndexKind;
+    let index_pos = |kind: IndexKind| {
+        let i = zing_core::prefs::PREFS.iter().position(|p| p.kind == kind)?;
         settings_pos(Row::Field(i), true)
     };
-    v.push(step("設定：NTFS 索引服務是一個開關，狀態在它下方（冒煙測試不使用索引：沒有安裝）", |_| {}, |_, a| {
-        expect("沒有安裝", a.index_installed, Some(false))?;
-        let i = zing_core::prefs::PREFS.iter().position(|p| p.kind == zing_core::prefs::Kind::IndexService).ok_or("沒有這一項")?;
+    v.push(step("設定：索引服務的兩項功能各是一個開關、標題寫著需要 UAC，狀態在最後（冒煙測試不使用索引：沒有安裝）", |_| {}, |_, a| {
+        expect("沒有安裝", a.index_features, Some(Features::NONE))?;
+        let pos = |kind| zing_core::prefs::PREFS.iter().position(|p| p.kind == kind).ok_or("沒有這一項");
+        let (sizes, search) = (pos(IndexKind::IndexSizes)?, pos(IndexKind::IndexSearch)?);
+        for i in [sizes, search] {
+            let title = zing_core::prefs::PREFS[i].title();
+            if !title.contains("UAC") {
+                return Err(format!("標題沒寫需要 UAC：{title}"));
+            }
+        }
         let rows = a.settings_page().map(|p| p.rows()).unwrap_or_default();
-        let k = rows.iter().position(|r| *r == Row::Field(i)).ok_or("沒有這一列")?;
-        expect("下一列是狀態", rows.get(k + 1).copied(), Some(Row::Status(i)))
+        let k = rows.iter().position(|r| *r == Row::Field(sizes)).ok_or("沒有這一列")?;
+        expect("接著是全磁碟搜尋", rows.get(k + 1).copied(), Some(Row::Field(search)))?;
+        expect("再來是狀態", rows.get(k + 2).copied(), Some(Row::Status(search)))
     }));
-    v.push(step("設定：開啟 NTFS 索引服務（冒煙測試不跳出 UAC，只在記憶體中切換）", move |c| click(c, "", index_pos()), |_, a| {
+    v.push(step("設定：游標停在「資料夾大小」的 ⓘ 上，提示說明這項功能", |c| {
+        hover_at(c, settings_info_pos(IndexKind::IndexSizes));
+        with_app(|a| a.on_tip_timer());
+        c.notes.push(("index_info", shown_tip()));
+    }, |c, _| {
+        let tip = c.note("index_info").unwrap_or_default();
+        if !tip.contains("資料夾大小") {
+            return Err(format!("提示：{tip}"));
+        }
+        Ok(())
+    }));
+    v.push(step("截圖：設定的說明提示", |_| {
+        with_app(|a| show_info(a, settings_info_at(a, IndexKind::IndexSizes)));
+    }, |c, a| info_screenshot(c, a, settings_info_at(a, IndexKind::IndexSizes), "27b-設定說明")));
+    v.push(step("設定：只開啟「資料夾大小」（冒煙測試不跳出 UAC，只在記憶體中切換）", move |c| click(c, "", index_pos(IndexKind::IndexSizes)), |_, a| {
         expect("確認對話框", a.confirm.is_none(), true)?;
-        expect("已安裝", a.index_installed, Some(true))
+        expect("功能", a.index_features, Some(Features { sizes: true, search: false }))
     }));
-    v.push(step("設定：關閉 NTFS 索引服務先確認", move |c| click(c, "", index_pos()), |_, a| {
+    v.push(step("設定：再開啟「全磁碟搜尋」", move |c| click(c, "", index_pos(IndexKind::IndexSearch)), |_, a| {
+        expect("確認對話框", a.confirm.is_none(), true)?;
+        expect("功能", a.index_features, Some(Features::ALL))
+    }));
+    v.push(step("設定：關閉其中一項不必確認", move |c| click(c, "", index_pos(IndexKind::IndexSearch)), |_, a| {
+        expect("確認對話框", a.confirm.is_none(), true)?;
+        expect("功能", a.index_features, Some(Features { sizes: true, search: false }))
+    }));
+    v.push(step("設定：關閉最後一項（會移除服務）先確認", move |c| click(c, "", index_pos(IndexKind::IndexSizes)), |_, a| {
         expect("確認對話框", a.confirm.is_some(), true)?;
-        expect("還沒移除", a.index_installed, Some(true))
+        expect("還沒移除", a.index_features, Some(Features { sizes: true, search: false }))
     }));
     v.push(step("截圖：確認對話框", |_| {}, |c, _| screenshot(c, "32-確認對話框")));
     v.push(step("設定：確認對話框按「取消」不執行", |c| click(c, "", confirm_button_pos(1)), |_, a| {
         expect("確認對話框", a.confirm.is_none(), true)?;
-        expect("沒有移除", a.index_installed, Some(true))?;
+        expect("沒有移除", a.index_features, Some(Features { sizes: true, search: false }))?;
         expect("設定仍開著", a.settings_page().is_some(), true)
     }));
     v.push(step("設定：再關一次，按「移除」", move |c| {
-        click(c, "", index_pos());
+        click(c, "", index_pos(IndexKind::IndexSizes));
         click(c, "", confirm_button_pos(0));
     }, |_, a| {
         expect("確認對話框", a.confirm.is_none(), true)?;
-        expect("已移除", a.index_installed, Some(false))
+        expect("已移除", a.index_features, Some(Features::NONE))
     }));
     v.push(step("設定：點「外觀」分頁", |c| click(c, "", settings_tab_pos("外觀")), move |_, a| {
         expect("分頁", category(a), group_index("外觀"))
@@ -3819,6 +3902,19 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         expect("沒有變成篩選", a.tab().filter.as_str(), "")
     }));
     v.push(step("截圖：設定頁的鍵盤焦點框", |_| {}, |c, _| screenshot(c, "25-設定鍵盤焦點")));
+    let list_view = zing_core::prefs::PREFS.iter().position(|p| p.key == "list.view").unwrap_or(0);
+    v.push(step("設定（鍵盤）：焦點移到有說明的項目立即顯示說明，移開就收起", move |c| {
+        down_to(c, Row::Field(list_view));
+        c.notes.push(("settings_key_info", shown_tip()));
+        key(c, "", VK_UP);
+        c.notes.push(("settings_key_info_gone", shown_tip()));
+    }, |c, _| {
+        let tip = c.note("settings_key_info").unwrap_or_default();
+        if !tip.contains("調整過檢視") {
+            return Err(format!("提示：{tip}"));
+        }
+        expect("移到沒有說明的項目", c.note("settings_key_info_gone"), Some(""))
+    }));
     v.push(step("設定（鍵盤）：Home 到分頁列、↑ 不動、End 到「關閉」", |c| {
         key(c, "", VK_HOME);
         key(c, "", VK_UP);
@@ -5786,6 +5882,17 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         },
     ));
     v.push(step("截圖：批次重新命名", |_| {}, |c, _| screenshot(c, "09-批次重新命名")));
+    v.push(step("批次：說明在「取代為」的 ⓘ 提示裡，不佔一列", |c| {
+        hover_at(c, with_app(|a| a.batch_info().map(|(_, r)| mid(r))).flatten());
+        with_app(|a| a.on_tip_timer());
+        c.notes.push(("batch_info", shown_tip()));
+    }, |c, _| {
+        let tip = c.note("batch_info").unwrap_or_default();
+        if !tip.contains("{n:3}") {
+            return Err(format!("提示：{tip}"));
+        }
+        Ok(())
+    }));
     v.push(step(
         "批次：新名稱重複時不能執行",
         |_| {
@@ -5957,14 +6064,17 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         |_, a| expect("資料夾", a.theme.color.folder, zing_core::theme::Color::rgb(zing_core::theme::SWATCHES[5])),
     ));
     v.push(step("截圖：主題編輯器的色票", |_| {}, |c, _| screenshot(c, "17-主題色票")));
-    v.push(step("主題：游標停在「次要區域」上說明用在哪裡", |c| {
+    v.push(step("主題：游標停在「次要區域」的 ⓘ 上說明用在哪裡，停在標題上不顯示", |c| {
         hover_at(c, theme_row_pos("次要區域", false));
         with_app(|a| a.on_tip_timer());
-        let tip = with_app(|a| a.tip.as_ref().filter(|t| t.shown).map(|t| t.text.joined())).flatten().unwrap_or_default();
-        c.notes.push(("theme_tip", tip));
+        c.notes.push(("theme_title_tip", shown_tip()));
+        hover_at(c, theme_info_pos("次要區域"));
+        with_app(|a| a.on_tip_timer());
+        c.notes.push(("theme_tip", shown_tip()));
     }, |c, _| {
+        expect("標題上", c.note("theme_title_tip"), Some(""))?;
         let tip = c.note("theme_tip").unwrap_or_default();
-        if !(tip.starts_with("次要區域") && tip.contains("工具列")) {
+        if !tip.contains("工具列") {
             return Err(format!("提示：{tip}"));
         }
         Ok(())
@@ -7525,13 +7635,13 @@ function smoke_auto() end
                 a.first_run = false;
             });
             let on = with_app(|a| {
-                [welcome_on(a, "", Some(PrefKind::DefaultApp)), welcome_on(a, "show_hidden", None), welcome_on(a, "", Some(PrefKind::IndexService))]
+                [welcome_on(a, "", Some(PrefKind::DefaultApp)), welcome_on(a, "show_hidden", None), welcome_on(a, "", Some(PrefKind::IndexSizes)), welcome_on(a, "", Some(PrefKind::IndexSearch))]
             });
             c.notes.push(("welcome_first", format!("{on:?}")));
             key(c, "", VK_ESCAPE);
         },
         |c, a| {
-            expect("開關", c.note("welcome_first"), Some(format!("{:?}", Some([Some(true); 3])).as_str()))?;
+            expect("開關", c.note("welcome_first"), Some(format!("{:?}", Some([Some(true); 4])).as_str()))?;
             expect("歡迎畫面", a.welcome.is_none(), true)?;
             expect("顯示隱藏檔案", a.show_hidden, false)?;
             expect("預設的檔案總管不變", Some(format!("{:?}", a.default_app)).as_deref(), c.note("welcome_default_app"))
@@ -7548,6 +7658,24 @@ function smoke_auto() end
         expect("鍵盤焦點", a.welcome.as_ref().map(|w| w.focus), Some(0))
     }));
     v.push(step("截圖：歡迎畫面", |_| {}, |c, _| screenshot(c, "28-歡迎畫面")));
+    v.push(step("歡迎畫面：標題的 ⓘ 說明怎麼套用，索引服務的項目寫著需要 UAC", |c| {
+        hover_at(c, with_app(|a| a.welcome_title_info().map(|(_, r)| mid(r))).flatten());
+        with_app(|a| a.on_tip_timer());
+        c.notes.push(("welcome_title_info", shown_tip()));
+        let k = crate::welcome::items().iter().position(|&i| zing_core::prefs::PREFS[i].kind == PrefKind::IndexSearch);
+        hover_at(c, with_app(|a| k.and_then(|k| a.welcome_info(k)).map(|(_, r)| mid(r))).flatten());
+        with_app(|a| a.on_tip_timer());
+        c.notes.push(("welcome_info", shown_tip()));
+    }, |c, _| {
+        let (title, item) = (c.note("welcome_title_info").unwrap_or_default(), c.note("welcome_info").unwrap_or_default());
+        if !title.contains("開始使用") || !item.contains("Ctrl+F") {
+            return Err(format!("提示：{title}／{item}"));
+        }
+        Ok(())
+    }));
+    v.push(step("截圖：歡迎畫面的說明提示", |_| {
+        with_app(|a| show_info(a, crate::info::InfoAt::WelcomeTitle));
+    }, |c, a| info_screenshot(c, a, crate::info::InfoAt::WelcomeTitle, "28b-歡迎說明")));
     let hidden_pos = welcome_pos("show_hidden", true);
     v.push(step("歡迎畫面：點開關切換顯示隱藏檔案（按下按鈕才套用）", move |c| click(c, "", hidden_pos()), |_, a| {
         expect("開關", welcome_on(a, "show_hidden", None), Some(true))?;

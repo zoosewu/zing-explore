@@ -307,8 +307,8 @@ pub struct App {
     pub welcome: Option<crate::welcome::Welcome>,
     /// 確認對話框（confirm.rs）
     pub confirm: Option<crate::confirm::Confirm>,
-    /// NTFS 索引服務是否已安裝（背景查詢，None 是還不知道）與狀態的說明（設定的開關下方）：設定與歡迎畫面共用
-    pub index_installed: Option<bool>,
+    /// NTFS 索引服務開啟的功能（背景查詢，None 是還不知道；沒有安裝時全部關閉）與狀態的說明（設定的開關下方）：設定與歡迎畫面共用
+    pub index_features: Option<zing_core::indexproto::Features>,
     pub index_note: Option<(String, bool)>,
     /// 檔案作業的復原、重做（undo.rs）：重做的是（說明, 原本的作業）
     pub undo_stack: Vec<crate::undo::Undo>,
@@ -488,7 +488,7 @@ impl App {
             shell_windows: None,
             welcome: None,
             confirm: None,
-            index_installed: None,
+            index_features: None,
             index_note: None,
             update_state: None,
             update_check: Default::default(),
@@ -1455,7 +1455,7 @@ impl App {
             Msg::IndexSizes { parent, result } => self.on_index_sizes(parent, result),
             Msg::IndexAction { text, error, changed } => self.on_index_action(text, error, changed),
             Msg::IndexOutdated { installed } => self.on_index_outdated(installed),
-            Msg::IndexInstalled(installed) => self.on_index_installed(installed),
+            Msg::IndexFeatures(f) => self.on_index_features(f),
             Msg::IndexStatus { text, error } => self.on_index_status(text, error),
             Msg::ScriptsChanged => self.on_scripts_changed(),
             Msg::CrumbFolders { folder, names } => self.on_crumb_folders(folder, names),

@@ -257,14 +257,15 @@ impl App {
         Rect::new(l, row.t + 3.0, l + size, row.t + 3.0 + size)
     }
 
-    /// 第 k 列欄位的提示：（名稱, 說明, 名稱的位置）
-    pub fn theme_field_tip(&self, k: usize) -> Option<(&'static str, &'static str, Rect)> {
+    /// 第 k 列欄位名稱右側的 ⓘ：（說明, 位置）；沒有說明的欄位是 None
+    pub fn theme_info(&self, k: usize) -> Option<(String, Rect)> {
         let (panel, ed) = (self.layout.side_panel?, self.theme_editor()?);
         let Row::Field(i) = *ed.rows(&self.theme).get(k)? else { return None };
         let f = &FIELDS[i];
         let hint = zing_core::theme::field_hint(f)?;
         let rr = self.theme_row_rects(self.theme_panel_layout(panel).list, k, ed.scroll);
-        Some((zing_core::i18n::tr(f.label), hint, Rect::new(rr.row.l, rr.row.t, rr.value.l, rr.row.b)))
+        let r = self.info_rect(zing_core::i18n::tr(f.label), Font::Text, rr.row.l + 8.0, rr.value.l - 6.0, rr.row);
+        Some((hint.to_string(), r))
     }
 
     pub fn theme_hit(&self, panel: Rect, x: f32, y: f32) -> Hit {
@@ -300,6 +301,9 @@ impl App {
                 }
                 Row::Field(i) => {
                     let f = &FIELDS[i];
+                    if self.theme_info(k).is_some_and(|(_, r)| r.contains(x, y)) {
+                        return Hit::Info(crate::info::InfoAt::Theme(k));
+                    }
                     if !self.theme.is_default(f) && rr.tail.contains(x, y) {
                         return Hit::ThemeReset(k);
                     }
@@ -749,6 +753,9 @@ impl App {
                         g.fill_round(rr.row, radius, c.hover);
                     }
                     g.text(tr(f.label), Font::Text, label_rect, c.text);
+                    if let Some((_, r)) = self.theme_info(k) {
+                        self.paint_info(r, crate::info::InfoAt::Theme(k));
+                    }
                     let v = self.theme.field_value(f);
                     match f.kind {
                         FieldKind::Color => {

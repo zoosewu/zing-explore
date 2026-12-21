@@ -20,6 +20,7 @@ mod gfx;
 mod hub;
 mod icons;
 mod index;
+mod info;
 mod instance;
 mod views;
 mod input;

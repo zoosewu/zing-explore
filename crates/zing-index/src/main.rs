@@ -20,6 +20,8 @@ use zing_core::volindex::VolumeIndex;
 const USAGE: &str = tr_key!("zing-index：Zing Explore 的 NTFS 索引服務
 
   zing-index --install                 安裝（或更新）並啟動服務，需要時跳出 UAC
+  zing-index --install --features=sizes,search
+                                       只開啟指定的功能（資料夾大小、全磁碟搜尋）；沒有指定時維持原本的
   zing-index --uninstall               停止並移除服務，刪除快照與記錄檔
   zing-index --status                  顯示服務與各磁碟的索引狀態
   zing-index --version                 顯示這個執行檔的服務版號
@@ -65,7 +67,15 @@ fn main() {
                 1
             }
         },
-        Some("--install") => elevated_action("--install", Action::Install, service::install),
+        Some("--install") => {
+            // 使用者在 zing 的設定中逐一開啟的功能；沒有指定時（自動更新）維持原本的
+            let features = args.iter().find_map(|a| a.strip_prefix("--features=")).map(indexproto::Features::parse);
+            let flag = match features {
+                Some(f) => format!("--install --features={}", f.to_arg()),
+                None => "--install".into(),
+            };
+            elevated_action(&flag, Action::Install, move || service::install(features))
+        }
         Some("--uninstall") => elevated_action("--uninstall", Action::Uninstall, service::uninstall),
         Some("--status") => status(),
         Some("--version") => {
@@ -91,7 +101,7 @@ fn main() {
 }
 
 /// 已是系統管理員時直接執行；否則以 UAC 重新執行自己。結束代碼：0 成功、1 失敗、2 使用者取消
-fn elevated_action(flag: &str, action: Action, f: fn() -> Result<(), String>) -> i32 {
+fn elevated_action(flag: &str, action: Action, f: impl FnOnce() -> Result<(), String>) -> i32 {
     if service::is_elevated() {
         return match f() {
             Ok(()) => {

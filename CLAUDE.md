@@ -129,7 +129,11 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   （`ImpersonateNamedPipeClient`）開啟資料夾，無權列出就拒絕；只回答大小與名稱（不提供檔案內容）；
   全磁碟搜尋的每個結果都先以呼叫者身分開啟它所在的資料夾，能列出且是索引中的同一個資料夾才回傳；管線拒絕遠端連線；
   修改 zing-index（行為、協定、快照格式）時把 `indexproto::SERVICE_VERSION` 加 1：zing 啟動時比對已安裝服務的版號，
-  較舊就以 UAC 執行程式旁的 `zing-index --install` 更新；
+  較舊就以 UAC 執行程式旁的 `zing-index --install` 更新（沿用已開啟的功能）；
+  功能（`indexproto::Features`：資料夾大小、全磁碟搜尋）由使用者在設定逐項開啟（各自經 UAC 執行 `--install --features=`），
+  記在 `HKLM\SYSTEM\CurrentControlSet\Services\zing-index\Parameters` 的 `Features`（zing 不必提升權限就能讀）；
+  服務只回答開啟的功能（其他回 `indexproto::DISABLED`），全磁碟搜尋沒有開啟時不保留檔案的名稱（`VolumeIndex::set_file_names`），
+  功能改變時刪除快照重新建立；兩項都關閉就移除服務；
   服務執行檔只放在系統管理員才能寫入的位置；快照與記錄檔只放在 SYSTEM 與系統管理員能讀取的位置。
 - 全磁碟搜尋（`search.rs`）沿用命令面板（`Palette::search`），輸入停頓後在工作池查詢，以 generation 丟棄過時的結果；
   冒煙測試以 `search::TEST_RESULTS` 代替服務（`test_search` 在程序內比對與排序）。查詢語法（路徑、篩選、排序）與比對在
@@ -238,7 +242,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   對話框外點不到、點了關閉，面板沒處理的按鍵不往下傳）。上方是分頁（`Pref::group`：一般、外觀、命令列、系統、關於），
   分頁中依副標題（`Pref::section`）分組，順序依 `PREFS`。從這裡開出的編輯器（主題、命令列、快速鍵）記住分頁
   （`App::side_return`），完成或 Esc 經 `App::leave_side_editor` 回到原本的分頁。不是設定值的項目也放在這裡、結果顯示在那一列：
-  NTFS 索引服務是開關（`Kind::IndexService`：開＝安裝、關＝確認後移除，下方一列是服務狀態 `App::index_note`），
+  NTFS 索引服務的每項功能各是一個開關（`Kind::IndexSizes`、`IndexSearch`：每次切換都經 UAC，關閉最後一項先確認、移除服務；
+  最後一列是服務狀態 `App::index_note`），
   「關於」頁（最後一頁，依 zoo-release 的 docs/UI.md）：`Kind::About` 展開成名稱與版本（「檢查更新」）、介紹、更新的狀態
   （`App::about_status`，文字與按鈕）三列，`Kind::AboutLinks` 是連結，`Kind::OtherProjects` 是作者的其他專案（about.rs，
   進入這一頁時讀 apex-code 的專案清單，讀不到時沿用過期的快取、都沒有就不顯示；卡片是正方形封面、名稱、換行的介紹、
@@ -356,6 +361,11 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 選單的圖示用來區分項目：同一層裡重複的圖示沒有意義（`menu.rs` 開啟時自動拿掉），只放能一眼分辨的。
 - 不寫操作說明：怎麼用要從版面看得出來（拖曳把手、「+」、游標停住的提示）。說明文字只留給畫面上看不到的後果
   （會跳出 UAC、會連網、會改登錄、需要重新啟動）。
+- 說明不畫在標題下方（灰字）：一律是標題右側的 ⓘ（`info.rs`：`info_rect`／`paint_info`、`Hit::Info`、`App::info_tip`），
+  游標停在上面或鍵盤焦點移到那一列（`sync_focus_info`）時以提示顯示；設定頁、歡迎畫面、主題編輯器、批次重新命名都經它，
+  新增有說明的面板時也經它。
+- 需要系統管理員權限的選項：標題後面寫「（需要 UAC）」（`Pref::needs_uac`／`Pref::title`），每項權限由使用者自己開啟，
+  不把多個需要權限的功能綁成一個開關。
 - 強調色只表示狀態（選取、開啟的開關、主要按鈕、焦點框、作用中的分頁），不當文字顏色：下拉選單的值用一般文字加「▾」。
   主題可以把強調色改成任何顏色（紅色會像錯誤訊息）。
 

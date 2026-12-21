@@ -8,11 +8,70 @@ use crate::volindex::{Child, Totals};
 pub const PIPE_NAME: &str = r"\\.\pipe\zing-explore-index";
 /// 服務自己的版號：修改 zing-index（行為、協定、快照格式）時加 1。zing 啟動時比對已安裝的服務，
 /// 較舊就以 UAC 更新。1 是還沒有 `Request::Version` 的版本（回答「無法解析請求」）
-pub const SERVICE_VERSION: u32 = 5;
+pub const SERVICE_VERSION: u32 = 6;
 /// 服務無法解析請求時的錯誤（協定的一部分，不翻譯：舊版服務以此回答不認得的請求）
 pub const UNPARSABLE: &str = "無法解析請求";
 /// 回應的上限（子資料夾非常多的資料夾）；超過時截斷並標記
 pub const MAX_RESPONSE: usize = 16 << 20;
+/// 功能關閉時服務對那種請求的回答（協定的一部分，不翻譯）
+pub const DISABLED: &str = "功能沒有開啟";
+
+/// 服務開啟的功能：使用者在設定中逐一開啟（各需要一次 UAC）。存在服務的登錄機碼（`FEATURES_KEY`，
+/// 只有系統管理員能改、一般使用者能讀）；服務只回答開著的功能，沒有全磁碟搜尋時不保留檔案名稱
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Features {
+    /// 資料夾大小與樹狀列的子資料夾（`Request::Children`）
+    pub sizes: bool,
+    /// 全磁碟搜尋（`Request::Search`）
+    pub search: bool,
+}
+
+/// 服務的參數：`HKLM\` 之下
+pub const FEATURES_KEY: &str = r"SYSTEM\CurrentControlSet\Services\zing-index\Parameters";
+pub const FEATURES_VALUE: &str = "Features";
+
+impl Features {
+    pub const ALL: Features = Features { sizes: true, search: true };
+    pub const NONE: Features = Features { sizes: false, search: false };
+
+    pub fn any(self) -> bool {
+        self.sizes || self.search
+    }
+
+    /// 登錄與命令列（`zing-index --install --features=`）的寫法：`sizes,search`
+    pub fn to_arg(self) -> String {
+        [(self.sizes, "sizes"), (self.search, "search")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<Vec<_>>().join(",")
+    }
+
+    /// `to_arg` 的反向；不認得的名稱略過
+    pub fn parse(s: &str) -> Self {
+        let has = |n: &str| s.split(',').any(|p| p.trim().eq_ignore_ascii_case(n));
+        Features { sizes: has("sizes"), search: has("search") }
+    }
+
+    /// 已安裝的服務的功能（讀登錄，不需要權限）；沒有記錄時（版號 5 以前安裝的）是 None，視為全部開啟
+    pub fn installed() -> Option<Self> {
+        use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+        let (p, n) = (crate::text::wide_z(FEATURES_KEY), crate::text::wide_z(FEATURES_VALUE));
+        let mut buf = [0u16; 128];
+        let mut size = (buf.len() * 2) as u32;
+        unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                windows::core::PCWSTR(p.as_ptr()),
+                windows::core::PCWSTR(n.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut size),
+            )
+        }
+        .ok()
+        .ok()?;
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(Self::parse(&String::from_utf16_lossy(&buf[..len])))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -415,5 +474,15 @@ mod tests {
         assert_eq!(installed_version(&Ok(Response::Error("其他".into()))), None);
         assert_eq!(installed_version(&Err(QueryError::NotRunning)), None);
         assert_eq!(installed_version(&Err(QueryError::Failed("x".into()))), None);
+    }
+
+    #[test]
+    fn features_arg_roundtrip() {
+        for f in [Features::ALL, Features::NONE, Features { sizes: true, search: false }, Features { sizes: false, search: true }] {
+            assert_eq!(Features::parse(&f.to_arg()), f);
+        }
+        assert_eq!(Features::ALL.to_arg(), "sizes,search");
+        assert_eq!(Features::parse(" Search , other"), Features { sizes: false, search: true });
+        assert!(!Features::NONE.any());
     }
 }

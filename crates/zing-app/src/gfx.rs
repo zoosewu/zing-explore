@@ -158,6 +158,7 @@ pub mod glyph {
     pub const UP: &str = "\u{E74A}";
     pub const REFRESH: &str = "\u{E72C}";
     pub const ADD: &str = "\u{E710}";
+    pub const INFO: &str = "\u{E946}";
     pub const CLOSE: &str = "\u{E8BB}";
     pub const CHEVRON_RIGHT: &str = "\u{E76C}";
     pub const CHEVRON_RIGHT_SMALL: &str = "\u{E970}";

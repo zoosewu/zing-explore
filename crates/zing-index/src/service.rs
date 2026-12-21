@@ -27,6 +27,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, O
 use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows::core::{PCWSTR, PWSTR};
+use zing_core::indexproto::{self, Features};
 use zing_core::text::wide_z;
 
 use crate::server::{self, Server};
@@ -183,8 +184,9 @@ fn stop_service(svc: &Sc) {
     }
 }
 
-/// 安裝（或更新）並啟動服務；需要系統管理員權限
-pub fn install() -> Result<(), String> {
+/// 安裝（或更新）並啟動服務；需要系統管理員權限。`features` 是使用者開啟的功能（None：維持原本的，
+/// 沒有記錄就是全部）；功能改變時刪除快照重新建立（關閉全磁碟搜尋時的快照沒有檔案名稱）
+pub fn install(features: Option<Features>) -> Result<(), String> {
     let scm = Sc(unsafe { OpenSCManagerW(None, None, SC_MANAGER_ALL_ACCESS) }.map_err(|e| e.message())?);
     let existing = open_service(&scm)?;
     if let Some(svc) = &existing {
@@ -250,6 +252,12 @@ pub fn install() -> Result<(), String> {
             .map_err(|e| e.message())?)
         }
     };
+    if let Some(f) = features
+        && Features::installed() != Some(f)
+    {
+        write_features(f)?;
+        remove_snapshots();
+    }
     let mut desc = wide_z(zing_core::i18n::tr(DESCRIPTION));
     let d = SERVICE_DESCRIPTIONW { lpDescription: PWSTR(desc.as_mut_ptr()) };
     // 延遲自動啟動：開機後等其他服務啟動完才開始，不拖慢開機
@@ -261,6 +269,33 @@ pub fn install() -> Result<(), String> {
     }
     server::log(false, &format!("已安裝服務：{}", dest.display()));
     Ok(())
+}
+
+/// 服務的功能寫進它的登錄機碼（`Features::installed` 讀取；移除服務時一起刪除）
+fn write_features(f: Features) -> Result<(), String> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW,
+    };
+    let (p, n) = (wide_z(indexproto::FEATURES_KEY), wide_z(indexproto::FEATURES_VALUE));
+    let mut key = HKEY::default();
+    unsafe {
+        RegCreateKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(p.as_ptr()), None, None, REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
+            .ok()
+            .map_err(|e| e.message())?;
+        let data: Vec<u8> = wide_z(&f.to_arg()).iter().flat_map(|c| c.to_le_bytes()).collect();
+        let r = RegSetValueExW(key, PCWSTR(n.as_ptr()), None, REG_SZ, Some(&data)).ok().map_err(|e| e.message());
+        let _ = RegCloseKey(key);
+        r
+    }
+}
+
+fn remove_snapshots() {
+    let Ok(dir) = std::fs::read_dir(server::data_dir()) else { return };
+    for e in dir.flatten() {
+        if e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("zidx")) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// 停止並移除服務，刪除安裝的執行檔、快照與記錄檔；需要系統管理員權限

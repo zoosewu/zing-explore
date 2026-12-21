@@ -160,7 +160,8 @@ address = "path"        # path (full path) | breadcrumb
 
 ## Folder sizes and search all drives
 
-- **NTFS index service (recommended)**: run "Enable NTFS index service" in the command palette (a UAC prompt appears). After updating zing, if the service is outdated zing updates it automatically at startup (again with a UAC prompt; if you cancel, it asks again next time).
+- **NTFS index service (recommended)**: in Settings › System, turn on "Folder sizes (needs UAC)" and "Search all drives (needs UAC)" separately; each change shows a UAC prompt.
+  The service only does the features that are on, does not keep file names unless search all drives is on, and is removed when both are off. After updating zing, if the service is outdated zing updates it automatically at startup (again with a UAC prompt; if you cancel, it asks again next time).
   The service reads the master file table (MFT) of every local NTFS drive to build an index and then follows the NTFS change journal, so the size of any folder is shown instantly
   and updates as files change; search all drives (`Ctrl+F`) is provided by it as well.
   It works like Everything: only the service (`zing-index`, LocalSystem) may read volumes, `zing.exe` keeps normal rights,

@@ -84,9 +84,9 @@ impl App {
             )),
             Hit::TabNew(p) => Some((self.tip_text(tr!("新增分頁"), "tab.new", false), lay.panes.get(p)?.tab_new)),
             Hit::TabClose(p, t) => Some((self.tip_text(tr!("關閉分頁"), "tab.close", false), *lay.panes.get(p)?.tab_close.get(t)?)),
-            Hit::ThemeRow(k) => {
-                let (title, hint, r) = self.theme_field_tip(k)?;
-                Some((TipText { title: title.into(), key: None, detail: Some(hint.into()) }, r))
+            Hit::Info(at) => {
+                let (text, r) = self.info_tip(at)?;
+                Some((TipText { title: text, key: None, detail: None }, r))
             }
             Hit::FilterChip => Some((TipText { title: tr!("清除篩選").into(), key: Some("Esc".into()), detail: None }, lay.filter_chip?)),
             _ => None,
@@ -158,13 +158,16 @@ impl App {
         let c = &self.theme.color;
         let g = &self.gfx;
         let tt = &t.text;
-        let title_w = g.measure(&tt.title, Font::Text);
+        // 說明（ⓘ）可能有多行：每行一列
+        let lines: Vec<&str> = tt.title.lines().collect();
+        let title_w = lines.iter().map(|l| g.measure(l, Font::Text)).fold(0.0, f32::max);
         let key_w = tt.key.as_ref().map_or(0.0, |k| g.measure(k, Font::Small) + KEY_GAP);
         let detail_w = tt.detail.as_ref().map_or(0.0, |d| g.measure(d, Font::Small));
         let w = (title_w + key_w).max(detail_w) + 20.0;
         let line = (self.row_h() + 2.0).max(22.0);
         let small = (line - 4.0).max(18.0);
-        let h = line + if tt.detail.is_some() { small - 2.0 } else { 0.0 };
+        let title_h = line + (lines.len().max(1) - 1) as f32 * (line - 4.0);
+        let h = title_h + if tt.detail.is_some() { small - 2.0 } else { 0.0 };
         let (ww, wh) = g.size();
         let l = ((t.anchor.l + t.anchor.r - w) / 2.0).clamp(4.0, (ww - w - 4.0).max(4.0));
         let top = if t.anchor.b + 6.0 + h > wh - 4.0 { t.anchor.t - 6.0 - h } else { t.anchor.b + 6.0 };
@@ -174,12 +177,16 @@ impl App {
         g.fill_round(r, 4.0, c.surface);
         g.stroke_round(r, 4.0, c.border, 1.0);
         let first = Rect::new(r.l + 10.0, r.t, r.r - 10.0, r.t + line);
-        g.text(&tt.title, Font::Text, first, c.text);
+        for (n, l) in lines.iter().enumerate() {
+            let y = first.t + n as f32 * (line - 4.0);
+            g.text(l, Font::Text, Rect::new(first.l, y, first.r, y + line), c.text);
+        }
         if let Some(k) = &tt.key {
             g.text(k, Font::SmallRight, first, c.text_secondary);
         }
         if let Some(d) = &tt.detail {
-            g.text(d, Font::Small, Rect::new(first.l, first.b - 4.0, first.r, first.b - 4.0 + small), c.text_secondary);
+            let y = r.t + title_h - 4.0;
+            g.text(d, Font::Small, Rect::new(first.l, y, first.r, y + small), c.text_secondary);
         }
     }
 }

@@ -155,8 +155,8 @@ pub enum Msg {
     IndexStatus { text: String, error: bool },
     /// 已安裝的索引服務比這版 zing 舊（版號）
     IndexOutdated { installed: u32 },
-    /// 歡迎畫面開啟時查詢索引服務是否已安裝的結果
-    IndexInstalled(bool),
+    /// 索引服務開啟的功能（設定、歡迎畫面的開關；沒有安裝時全部關閉）
+    IndexFeatures(zing_core::indexproto::Features),
     /// scripts 資料夾中的 .lua 檔案改變了（script.rs 的監看）
     ScriptsChanged,
     /// 網址列「›」：那一層的子資料夾名稱

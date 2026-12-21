@@ -158,6 +158,8 @@ pub enum Hit {
     ThemePanel,
     /// 設定對話框：列（`SettingsPage::rows` 的索引）、分頁、「關閉」、對話框其他位置；對話框外（點了關閉）
     SettingsRow(usize),
+    /// 說明的 ⓘ（info.rs）：游標停住時顯示說明，點了不做事
+    Info(crate::info::InfoAt),
     /// 一列中的第幾個按鈕或連結（「關於」頁：檢查更新、更新的狀態、連結）
     SettingsPart(usize, usize),
     SettingsTab(usize),
