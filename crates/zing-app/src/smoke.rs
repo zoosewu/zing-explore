@@ -3002,6 +3002,45 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         })
         .slow(),
     );
+    // 被佔用的檔案不交給 Shell（它會當成權限不足而跳出 UAC）：作業直接失敗、說明被誰佔用，檔案還在
+    let held = path::join(&d, "佔用中.txt");
+    let holder: std::rc::Rc<std::cell::RefCell<Option<std::fs::File>>> = Default::default();
+    v.push(
+        step("檔案作業：刪除被其他程式開著的檔案，不跳 UAC、說明被誰佔用", {
+            let (held, holder) = (held.clone(), holder.clone());
+            move |_| {
+                use std::os::windows::fs::OpenOptionsExt;
+                let file = harness_io(|| {
+                    std::fs::write(&held, "x").ok()?;
+                    std::fs::OpenOptions::new().read(true).share_mode(0).open(&held).ok()
+                });
+                *holder.borrow_mut() = file;
+                with_app(|a| a.submit_op(crate::shell::FileOp::Delete { paths: vec![held.clone()], permanent: false }));
+            }
+        }, {
+            let held = held.clone();
+            move |_, a| {
+                let msg = match job_status(a) {
+                    Some(crate::jobs::JobStatus::Failed(m)) => m,
+                    s => return Err(format!("狀態：{s:?}")),
+                };
+                if !(msg.contains("佔用中.txt") && msg.contains("正在被")) {
+                    return Err(format!("說明：{msg}"));
+                }
+                expect("檔案還在", exists(&held), true)
+            }
+        })
+        .slow(),
+    );
+    v.push(step("截圖：檔案被佔用", |_| {}, |c, _| screenshot(c, "08b-檔案被佔用")));
+    v.push(step("檔案作業：關掉佔用的程式後清除失敗的作業（移除測試檔）", move |_| {
+        holder.borrow_mut().take();
+        harness_io(|| std::fs::remove_file(&held).ok());
+        with_app(|a| a.jobs_clear());
+    }, |_, a| {
+        expect("作業", a.jobs.list.len(), 0)?;
+        expect("面板", a.jobs.visible, false)
+    }));
 
     v.push(step(
         "命令面板：設定 position = center 時置中",

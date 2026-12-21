@@ -21,6 +21,7 @@ mod hub;
 mod icons;
 mod index;
 mod info;
+mod inuse;
 mod instance;
 mod views;
 mod input;

@@ -177,6 +177,15 @@ impl FileOp {
         }
     }
 
+    /// 作業會刪除（送進資源回收筒或永久刪除）的項目：開始前檢查是否被其他程式佔用（inuse.rs）
+    fn deletes(&self) -> &[String] {
+        match self {
+            FileOp::Delete { paths, .. } => paths,
+            FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes,
+            _ => &[],
+        }
+    }
+
     pub fn is_long(&self) -> bool {
         // 設為資料夾背景很快，但要經作業佇列的進度回呼記下結果才能復原
         matches!(
@@ -261,13 +270,23 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                         }
                     }
                 }
-                // 每個視窗（包括送出的視窗）暫停要移走的資料夾之下的監看
-                n.pause_all(&vacated);
-                let result = perform(n.hwnd(), op, sink.as_ref());
-                // 改名成功時每個視窗先換掉分頁的路徑再恢復監看（取消、失敗都是 Err），
-                // 不經送出的視窗轉送（它忙碌時，其他視窗的樹狀列監看會先以為資料夾不見了，把分頁移到上層）
+                // 要刪除的檔案被其他程式佔用：不交給 Shell（它會當成權限不足而跳出 UAC），直接說明是哪個程式
+                let never = AtomicBool::new(false);
+                let cancel_flag = job.as_ref().map_or(&never, |(_, ctl)| &ctl.cancel);
+                let locked = crate::inuse::locked(op.deletes(), cancel_flag);
+                let result = if !locked.is_empty() {
+                    let msg = crate::inuse::refusal(&locked, &crate::inuse::holders(&locked));
+                    Err(windows::core::Error::new(windows::Win32::Foundation::ERROR_SHARING_VIOLATION.to_hresult(), msg))
+                } else {
+                    // 每個視窗（包括送出的視窗）暫停要移走的資料夾之下的監看
+                    n.pause_all(&vacated);
+                    let result = perform(n.hwnd(), op, sink.as_ref());
+                    // 改名成功時每個視窗先換掉分頁的路徑再恢復監看（取消、失敗都是 Err），
+                    // 不經送出的視窗轉送（它忙碌時，其他視窗的樹狀列監看會先以為資料夾不見了，把分頁移到上層）
+                    n.resume_all(&vacated, rename.clone().filter(|_| result.is_ok()));
+                    result
+                };
                 let renamed = rename.filter(|_| result.is_ok());
-                n.resume_all(&vacated, renamed.clone());
                 // 使用者取消時 Shell 回傳的錯誤碼不一定（ERROR_CANCELLED、E_ABORT、COPYENGINE_E_USER_CANCELLED）
                 let user_cancelled = job.as_ref().is_some_and(|(_, ctl)| ctl.cancel.load(Ordering::Relaxed));
                 let cancelled = matches!(&result, Err(e) if user_cancelled || is_cancel_code(e.code()));

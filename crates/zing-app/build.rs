@@ -9,6 +9,8 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
     // 只有檢查新版本（update.rs，背景執行緒）用到：延遲到第一次呼叫才載入，不增加啟動時間
     println!("cargo:rustc-link-arg-bins=/DELAYLOAD:winhttp.dll");
+    // 只有刪除時檔案被佔用（inuse.rs，作業執行緒）才用到
+    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:rstrtmgr.dll");
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
 
     let template = assets.join("zing.rc");
