@@ -180,7 +180,7 @@ pub struct App {
     /// 樹狀列預先載入的執行緒（背景模式）；第一幀之後才建立
     pub tree_pool: Option<Pool>,
     /// 「此電腦」的磁碟機容量
-    pub drive_space: crate::drivespace::DriveSpaces,
+    pub drives: crate::drives::Drives,
     /// 第一幀之後才開始預先載入樹狀列
     pub probes_enabled: bool,
     /// 監看樹狀列展開中的節點；第一次有展開的節點時才建立
@@ -432,7 +432,7 @@ impl App {
             active_pane: 0,
             tree,
             tree_pool: None,
-            drive_space: Default::default(),
+            drives: Default::default(),
             probes_enabled: false,
             tree_watch: None,
             vacating: Vacating::default(),
@@ -1284,7 +1284,7 @@ impl App {
                     }
                     self.folder_sizes_on_enter(p, t);
                     if self.panes[p].tabs[t].path.is_empty() {
-                        self.query_drive_space(p, t);
+                        self.query_listed_drives(p, t);
                     }
                     if let Some(rename) = selected {
                         self.ensure_visible(p);
@@ -1466,7 +1466,10 @@ impl App {
             Msg::DefaultApp { result, toggled } => self.on_default_app(result, toggled),
             Msg::ShellOpen(path) => self.open_folder(path),
             Msg::ShellSelect { path, rename } => self.select_from_outside(path, rename),
-            Msg::DriveSpace { root, space } => self.drive_space.store(&root, space),
+            Msg::DriveInfo { root, info } => {
+                self.drives.store(&root, info);
+                self.invalidate();
+            }
             Msg::Paste { sources, dest, cut } => self.submit_op(FileOp::Transfer { sources, dest, mov: cut }),
             Msg::CutMarked { paths } => self.on_cut_marked(&paths),
             Msg::CutCleared => self.clear_cut(),
@@ -2340,6 +2343,7 @@ impl App {
         self.tree = Tree::build(&self.favorites, &drives());
         self.tree.scroll = scroll;
         self.sync_tree();
+        self.query_tree_drives();
     }
 
     /// 釘選的分頁不關（要先取消釘選）
@@ -2435,7 +2439,18 @@ impl App {
 
     pub fn start_rename(&mut self) {
         let tab = self.tab();
+        // 「此電腦」：改磁碟機的標籤
         if tab.path.is_empty() {
+            let Some(root) = tab.focused_entry().map(|e| tab.listing.name_string(e)) else { return };
+            match self.drive_label_for_edit(&root) {
+                Ok(label) => {
+                    let p = self.active_pane;
+                    self.ensure_visible(p);
+                    self.frame(crate::view::FrameMode::Now);
+                    window::begin_drive_label(self, root, &label);
+                }
+                Err(why) => self.set_status(why, true),
+            }
             return;
         }
         if let Some(e) = tab.focused_entry() {

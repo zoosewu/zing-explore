@@ -329,7 +329,7 @@ impl App {
 }
 
 /// 以 UAC 執行程式（不顯示主控台視窗）並等待結束，回傳結束代碼；使用者取消時為 Err(None)
-fn run_elevated(file: &str, args: &str) -> Result<u32, Option<String>> {
+pub(crate) fn run_elevated(file: &str, args: &str) -> Result<u32, Option<String>> {
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
     use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
     use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};

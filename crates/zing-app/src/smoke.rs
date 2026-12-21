@@ -673,6 +673,11 @@ fn type_to(h: HWND, text: &str) {
     }
 }
 
+/// 系統磁碟機的根目錄（`C:\\`）
+fn system_root() -> String {
+    format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()))
+}
+
 /// 目前的編輯框（重新命名、網址列）
 fn edit_hwnd() -> Option<HWND> {
     with_app(|a| a.edit.as_ref().map(|e| e.hwnd)).flatten()
@@ -7223,7 +7228,7 @@ function smoke_auto() end
     v.push(
         step("此電腦：系統磁碟機有容量（大小欄是總容量）", |_| {}, |_, a| {
             let root = format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
-            let s = a.drive_space.get(&root).ok_or_else(|| format!("{root} 沒有容量"))?;
+            let s = a.drives.space(&root).ok_or_else(|| format!("{root} 沒有容量"))?;
             if s.total == 0 || s.free > s.total {
                 return Err(format!("{s:?}"));
             }
@@ -7231,7 +7236,49 @@ function smoke_auto() end
         })
         .slow(),
     );
-    v.push(step("截圖：此電腦", |_| {}, |c, _| screenshot(c, "41-此電腦")));
+    v.push(step("此電腦：磁碟機的名稱是「標籤 (C:)」", |_| {}, |_, a| {
+        let root = system_root();
+        let title = a.drives.title(&root).ok_or("沒有名稱")?;
+        if title.ends_with(&format!("({})", root.trim_end_matches('\\'))) { Ok(()) } else { Err(title) }
+    }));
+    v.push(step(
+        "此電腦：F2 編輯系統磁碟機的標籤",
+        |c| {
+            *crate::drives::TEST_SET_LABEL.lock().unwrap() = Some(Vec::new());
+            let root = system_root();
+            with_app(|a| {
+                let t = a.tab_mut();
+                if let Some(i) = t.view.iter().position(|&e| t.listing.name_string(e as usize).eq_ignore_ascii_case(&root)) {
+                    t.select_only(i);
+                }
+            });
+            key(c, "", VK_F2);
+        },
+        |_, a| {
+            let root = system_root();
+            match &a.edit {
+                Some(e) if matches!(&e.kind, EditKind::DriveLabel { root: r } if r.eq_ignore_ascii_case(&root)) => {
+                    let label = a.drives.get(&root).and_then(|i| i.label.clone()).unwrap_or_default();
+                    expect("內容", crate::window::edit_text(e.hwnd), label)
+                }
+                _ => Err("標籤的輸入框沒有出現".into()),
+            }
+        },
+    ));
+    v.push(
+        step("此電腦：輸入標籤後 Enter（冒煙測試不真的改）", |_| edit_commit("冒煙測試標籤"), |_, a| {
+            let root = system_root();
+            let done = crate::drives::TEST_SET_LABEL.lock().unwrap().clone().unwrap_or_default();
+            expect("改標籤", done, vec![(root.clone(), "冒煙測試標籤".to_string())])?;
+            expect("名稱", a.drives.title(&root), Some(format!("冒煙測試標籤 ({})", root.trim_end_matches('\\'))))
+        })
+        .slow(),
+    );
+    v.push(step(
+        "截圖：此電腦",
+        |_| *crate::drives::TEST_SET_LABEL.lock().unwrap() = None,
+        |c, _| screenshot(c, "41-此電腦"),
+    ));
     v.push(step("此電腦：縮圖檢視", |_| exec("view.mode medium"), |_, a| {
         expect("檢視", a.tab().mode, zing_core::folderview::ViewMode::Thumbnails)
     }));

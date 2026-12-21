@@ -16,6 +16,8 @@ pub enum EditKind {
     Rename { tab: TabId, path: String },
     /// 樹狀列的節點（資料夾）
     TreeRename { path: String },
+    /// 磁碟機的標籤（「此電腦」、樹狀列的磁碟機，drives.rs）
+    DriveLabel { root: String },
     Address,
     Palette,
     /// 主題編輯器：欄位的值、另存新主題的名稱
@@ -72,6 +74,7 @@ impl EditKind {
             EditKind::Ask => BLUR_CANCELS | KEEP_ON_LEAVE,
             EditKind::Rename { .. }
             | EditKind::TreeRename { .. }
+            | EditKind::DriveLabel { .. }
             | EditKind::Address
             | EditKind::ThemeField { .. }
             | EditKind::ThemeSaveAs
@@ -99,6 +102,7 @@ impl EditKind {
             | EditKind::KeysSearch => true,
             EditKind::Rename { .. }
             | EditKind::TreeRename { .. }
+            | EditKind::DriveLabel { .. }
             | EditKind::Address
             | EditKind::Palette
             | EditKind::Ask
@@ -116,7 +120,7 @@ impl App {
             EditKind::Palette => self.palette_query(text),
             EditKind::KeysSearch => self.keys_query(text),
             EditKind::BarSearch => self.bar_query(text),
-            EditKind::Rename { .. } | EditKind::TreeRename { .. } => window::rename_text_changed(self, &text),
+            EditKind::Rename { .. } | EditKind::TreeRename { .. } | EditKind::DriveLabel { .. } => window::rename_text_changed(self, &text),
             EditKind::Address
             | EditKind::ThemeField { .. }
             | EditKind::ThemeSaveAs
@@ -168,6 +172,8 @@ impl App {
                         self.submit_op(FileOp::Rename { path: full, new_name });
                     }
                 }
+                // 空白是移除標籤（與檔案總管相同）
+                EditKind::DriveLabel { root } => self.set_drive_label(root, text.trim().to_string()),
                 EditKind::Address => {
                     // ~、%變數%：不是資料夾時交給系統開啟的也是展開後的（~\筆記.txt）
                     let target = path::expand(text.trim());

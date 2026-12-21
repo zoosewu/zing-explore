@@ -11,6 +11,7 @@ pub mod cmdbar;
 pub mod command;
 pub mod config;
 pub mod dirsize;
+pub mod drive;
 pub mod enumerate;
 pub mod foldercompare;
 pub mod folderview;

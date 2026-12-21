@@ -13,7 +13,7 @@ mod confirm;
 mod ctxmenu;
 mod cut;
 mod defaultapp;
-mod drivespace;
+mod drives;
 mod edit;
 mod filetools;
 mod gfx;
@@ -103,6 +103,10 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SW_SHOWMAXIMIZED, SW
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // 以系統管理員身分改磁碟區標籤（drives.rs 經 UAC 執行）
+    if let Some(code) = drives::elevated_main(&args) {
+        std::process::exit(code);
+    }
     let perf = perf::Perf::from_args(&args);
     let smoke = smoke::Smoke::from_args(&args);
     perf::mark("main");

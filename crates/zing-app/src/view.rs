@@ -941,7 +941,9 @@ impl App {
                 g.text(icon, Font::Glyph, icon_r, icol);
             }
             let font = if header { Font::Bold } else { Font::Text };
-            let label = if n.loading { format!("{}…", n.name) } else { n.name.clone() };
+            let name = if n.kind == NodeKind::Drive { self.drives.title(&n.path) } else { None };
+            let name = name.as_deref().unwrap_or(&n.name);
+            let label = if n.loading { format!("{name}…") } else { name.to_string() };
             let text_col = if is_current && self.focus == Focus::Tree { c.selection_text } else if cut { c.text_secondary } else { c.text };
             g.text(&label, font, Rect::new(x + 44.0, y, row.r - 4.0, y + rh), text_col);
         }
@@ -1132,11 +1134,16 @@ impl App {
             if !self.icons.get(key).is_some_and(|id| g.icon(id, &self.icons, icon_r, opacity)) {
                 g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, icon_r, if dir { c.folder } else { c.text_secondary });
             }
-            g.text_w(name, Font::Text, Rect::new(nl + 36.0, y, nr - 6.0, y + rh), text_col);
+            let name_r = Rect::new(nl + 36.0, y, nr - 6.0, y + rh);
+            // 「此電腦」：磁碟機顯示「標籤 (C:)」，右側是用量（drives.rs）
             if tab.path.is_empty() {
                 let root = tab.listing.name_string(e);
-                let name_end = nl + 36.0 + g.measure(&root, Font::Text);
+                let title = self.drives.title(&root).unwrap_or(root.clone());
+                g.text(&title, Font::Text, name_r, text_col);
+                let name_end = name_r.l + g.measure(&title, Font::Text);
                 self.paint_drive_space(&root, name_end, nr - 12.0, y, y + rh, secondary);
+            } else {
+                g.text_w(name, Font::Text, name_r, text_col);
             }
             let (ml, mr) = pl.cols[1];
             if mr - ml > 20.0 {
@@ -1215,7 +1222,7 @@ impl App {
         let px = crate::thumbs::bucket(gr.thumb * g.scale());
         let cut = self.cut.in_dir(&tab.path);
         let renaming = match self.edit.as_ref().map(|e| &e.kind) {
-            Some(crate::edit::EditKind::Rename { path, .. }) => Some(path.as_str()),
+            Some(crate::edit::EditKind::Rename { path, .. } | crate::edit::EditKind::DriveLabel { root: path }) => Some(path.as_str()),
             _ => None,
         };
         let at = |x: f32, y: f32, w: f32, h: f32| {
@@ -1257,10 +1264,10 @@ impl App {
             }
             // 「此電腦」：磁碟機的用量長條在圖示下緣
             if tab.path.is_empty()
-                && let Some(space) = self.drive_space.get(&full)
+                && let Some(space) = self.drives.space(&full)
             {
                 let secondary = if on_selection { c.selection_text } else { c.text_secondary };
-                let fill = crate::drivespace::bar_color(space, secondary.with_alpha(170), c.error);
+                let fill = crate::drives::bar_color(space, secondary.with_alpha(170), c.error);
                 let w = (boxr.w() * 0.7).max(24.0);
                 let l = boxr.l + (boxr.w() - w) / 2.0;
                 paint_meter(g, Rect::new(l, boxr.b - 6.0, l + w, boxr.b), space.used(), fill, secondary.with_alpha(40));
@@ -1273,7 +1280,10 @@ impl App {
             let capr = at(cap.x, cap.y, cap.w, cap.h);
             let col = if on_selection { c.selection_text } else if dimmed { c.text_secondary } else { c.text };
             g.push_clip(capr);
-            g.text_w(tab.listing.name(e), Font::Caption, capr, col);
+            match self.drives.title(&full).filter(|_| tab.path.is_empty()) {
+                Some(title) => g.text(&title, Font::Caption, capr, col),
+                None => g.text_w(tab.listing.name(e), Font::Caption, capr, col),
+            }
             g.pop_clip();
         }
     }

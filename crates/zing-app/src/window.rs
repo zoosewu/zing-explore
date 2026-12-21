@@ -440,12 +440,29 @@ fn make_edit(app: &App, rect: crate::gfx::Rect, text: &str, sel_end: usize, data
 }
 
 pub fn begin_rename(app: &mut App, tab: TabId, full: String) {
+    let name = path::file_name(&full).to_string();
+    let t = app.panes[app.active_pane].tab();
+    let is_dir = t.focused_entry().is_some_and(|e| t.listing.entries[e].is_dir());
+    // 預設只選取主檔名，不含副檔名
+    let sel_end = match name.rfind('.') {
+        Some(k) if k > 0 && !is_dir => name[..k].encode_utf16().count(),
+        _ => name.encode_utf16().count(),
+    };
+    rename_focused(app, &name, sel_end, EditKind::Rename { tab, path: full });
+}
+
+/// 「此電腦」的焦點項目（磁碟機 `root`）改標籤：輸入框的位置與重新命名相同，內容是目前的標籤
+pub fn begin_drive_label(app: &mut App, root: String, label: &str) {
+    rename_focused(app, label, label.encode_utf16().count(), EditKind::DriveLabel { root });
+}
+
+/// 在使用中窗格的焦點項目上開啟重新命名框
+fn rename_focused(app: &mut App, name: &str, sel_end: usize, kind: EditKind) {
     let p = app.active_pane;
     app.layout = app.compute_layout();
     let Some(pl) = app.layout.panes.get(p) else { return };
     let t = app.panes[p].tab();
     let rh = app.row_h();
-    let name = path::file_name(&full).to_string();
     // 框線：縮圖時置中在檔名第一行（與檔名的位置相同），清單時從名稱的位置開始；寬度都跟著文字
     let (fit, t0, t1) = match app.grid(p, pl.list) {
         Some(g) => {
@@ -460,29 +477,32 @@ pub fn begin_rename(app: &mut App, tab: TabId, full: String) {
             (edit::Fit { l: nl + 36.0 - RENAME_PAD, r: nr - 4.0, center: false }, y + 1.0, y + rh - 1.0)
         }
     };
-    let frame = rename_frame(app, t0, t1, fit, &name);
-    let is_dir = t.focused_entry().is_some_and(|e| t.listing.entries[e].is_dir());
-    // 預設只選取主檔名，不含副檔名
-    let sel_end = match name.rfind('.') {
-        Some(k) if k > 0 && !is_dir => name[..k].encode_utf16().count(),
-        _ => name.encode_utf16().count(),
-    };
-    open_rename_edit(app, frame, fit, &name, sel_end, EditKind::Rename { tab, path: full });
+    let frame = rename_frame(app, t0, t1, fit, name);
+    open_rename_edit(app, frame, fit, name, sel_end, kind);
 }
 
-/// 樹狀列的節點 `i` 就地重新命名（只限一般資料夾）：框線從名稱的位置開始、寬度跟著文字
+/// 樹狀列的節點 `i` 就地重新命名（一般資料夾；磁碟機是改標籤）：框線從名稱的位置開始、寬度跟著文字
 pub fn begin_tree_rename(app: &mut App, i: usize) {
+    use crate::model::NodeKind;
     app.layout = app.compute_layout();
     let Some(tr) = app.layout.tree else { return };
-    let Some(n) = app.tree.nodes.get(i).filter(|n| n.kind == crate::model::NodeKind::Folder) else { return };
-    let (name, full) = (n.name.clone(), n.path.clone());
+    let Some(n) = app.tree.nodes.get(i) else { return };
+    let (full, depth) = (n.path.clone(), n.depth);
+    let (name, kind) = match n.kind {
+        NodeKind::Folder => (n.name.clone(), EditKind::TreeRename { path: full }),
+        NodeKind::Drive => match app.drive_label_for_edit(&full) {
+            Ok(label) => (label, EditKind::DriveLabel { root: full }),
+            Err(why) => return app.set_status(why, true),
+        },
+        NodeKind::Favorite | NodeKind::FavRoot | NodeKind::Pc => return,
+    };
     let rh = app.row_h();
     let y = tr.t + 4.0 + i as f32 * rh - app.tree.scroll;
-    let x = tr.l + 6.0 + n.depth as f32 * 14.0;
+    let x = tr.l + 6.0 + depth as f32 * 14.0;
     let fit = edit::Fit { l: x + 44.0 - RENAME_PAD, r: tr.r - 4.0, center: false };
     let frame = rename_frame(app, y + 1.0, y + rh - 1.0, fit, &name);
     let len = name.encode_utf16().count();
-    open_rename_edit(app, frame, fit, &name, len, EditKind::TreeRename { path: full });
+    open_rename_edit(app, frame, fit, &name, len, kind);
 }
 
 fn open_rename_edit(app: &mut App, frame: crate::gfx::Rect, fit: edit::Fit, name: &str, sel_end: usize, kind: EditKind) {
@@ -959,6 +979,8 @@ fn deferred_init(hwnd: HWND) {
             a.scripts.load(&n, a.isolated);
         }
         a.probes_enabled = true;
+        // 樹狀列的磁碟機名稱顯示標籤（drives.rs）
+        a.query_tree_drives();
         a.invalidate();
         if !a.isolated {
             unsafe {

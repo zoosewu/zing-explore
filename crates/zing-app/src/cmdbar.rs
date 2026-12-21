@@ -103,7 +103,8 @@ impl App {
             None => tab.selection_count().0 > 0,
         };
         let in_archive = tree.is_none() && zing_core::archive::is_inside(&tab.path);
-        let tree_kind = tree.flatten().map(|(k, _)| k);
+        let tree_kind = tree.as_ref().and_then(|t| t.as_ref()).map(|(k, _)| *k);
+        let tree_path = tree.as_ref().and_then(|t| t.as_ref()).map(|(_, p)| p.as_str());
         use crate::model::NodeKind;
         match cmd {
             "file.cut" | "file.delete" | "file.delete --permanent" | "file.rename" | "file.batchrename" | "file.paste" | "file.newfolder"
@@ -113,6 +114,8 @@ impl App {
                 Some(tr!("壓縮檔是唯讀的"))
             }
             "file.delete" | "file.delete --permanent" if tree_kind == Some(NodeKind::Drive) => Some(tr!("磁碟機不能刪除")),
+            // 磁碟機的重新命名是改標籤（drives.rs）
+            "file.rename" if tree_kind == Some(NodeKind::Drive) => tree_path.and_then(|p| self.drive_label_for_edit(p).err()),
             "file.rename" | "file.batchrename" | "thumb.set" | "thumb.clear" | "file.delete --permanent"
                 if tree_kind.is_some_and(|k| k != NodeKind::Folder) =>
             {
@@ -125,6 +128,9 @@ impl App {
                 if !has_sel =>
             {
                 Some(tr!("請先選取項目"))
+            }
+            "file.rename" if in_pc && tree.is_none() => {
+                tab.focused_entry().and_then(|e| self.drive_label_for_edit(&tab.listing.name_string(e)).err())
             }
             "file.paste" if in_pc => Some(tr!("「此電腦」不能貼上")),
             "file.paste" if !clipboard_has_files() && !crate::pastedata::available() => Some(tr!("剪貼簿上沒有可以貼上的內容")),

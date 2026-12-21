@@ -195,9 +195,11 @@ impl App {
         out.push(MenuItem::separator());
         out.push(item(MENU_TREE_CUT, tr!("剪下")));
         out.push(item(MENU_TREE_COPY, tr!("複製")));
-        // 我的最愛是捷徑、磁碟機不能刪除或改名；刪掉開著的資料夾時分頁移到上層（`on_folder_gone`）
-        if kind == NodeKind::Folder {
+        // 我的最愛是捷徑、磁碟機不能刪除（重新命名是改標籤）；刪掉開著的資料夾時分頁移到上層（`on_folder_gone`）
+        if kind == NodeKind::Folder || (kind == NodeKind::Drive && self.drive_label_for_edit(&path).is_ok()) {
             out.push(item(MENU_TREE_RENAME, tr!("重新命名")));
+        }
+        if kind == NodeKind::Folder {
             out.push(item(MENU_TREE_DELETE, tr!("刪除")));
         }
         out.push(item(MENU_TREE_COPYPATH, tr!("複製路徑")));
