@@ -168,12 +168,21 @@ impl FileOp {
             FileOp::Delete { paths, .. } => paths.clone(),
             FileOp::Transfer { sources, mov: true, .. } => sources.clone(),
             FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes.clone(),
-            FileOp::Transfer { .. }
-            | FileOp::Restore { .. }
-            | FileOp::NewFolder { .. }
-            | FileOp::NewFile { .. }
-            | FileOp::NewFileWith { .. }
-            | FileOp::BatchRename { .. } => Vec::new(),
+            FileOp::BatchRename { dir, pairs } => pairs.iter().filter(|(o, n)| o != n).map(|(o, _)| path::join(dir, o)).collect(),
+            FileOp::Transfer { .. } | FileOp::Restore { .. } | FileOp::NewFolder { .. } | FileOp::NewFile { .. } | FileOp::NewFileWith { .. } => {
+                Vec::new()
+            }
+        }
+    }
+
+    /// 整個交給 Shell 改名或移動（送進資源回收筒是同磁碟的移動）的項目：其中的資料夾裡有檔案開著（即使允許共用）時
+    /// Windows 拒絕，Shell 會當成權限不足而跳出 UAC，所以開始前檢查（`inuse::dirs_in_use`）
+    fn shell_moves(&self) -> Vec<String> {
+        match self {
+            FileOp::Delete { paths, permanent: false } => paths.clone(),
+            FileOp::Sync { removes, .. } | FileOp::SetBackground { removes, .. } => removes.clone(),
+            FileOp::BatchRename { .. } => self.vacated(),
+            _ => Vec::new(),
         }
     }
 
@@ -275,9 +284,12 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                 let never = AtomicBool::new(false);
                 let cancel_flag = job.as_ref().map_or(&never, |(_, ctl)| &ctl.cancel);
                 let locked = crate::inuse::locked(&op.deletes(), cancel_flag);
+                let dir_msg = if locked.is_empty() { crate::inuse::dirs_in_use(&op.shell_moves(), cancel_flag) } else { None };
                 let result = if !locked.is_empty() {
                     let msg = crate::inuse::refusal(&locked, &crate::inuse::holders(&locked));
                     Err(windows::core::Error::new(windows::Win32::Foundation::ERROR_SHARING_VIOLATION.to_hresult(), msg))
+                } else if let Some(msg) = dir_msg {
+                    Err(dir_locked(msg))
                 } else {
                     // 每個視窗（包括送出的視窗）暫停要移走的資料夾之下的監看
                     n.pause_all(&vacated);

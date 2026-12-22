@@ -247,7 +247,7 @@ impl App {
                 if self.sizes.pending == 0 {
                     let n = self.sizes.batch_done;
                     if n > 0 {
-                        self.set_status(tr!("已計算 {n} 個資料夾的大小", n), false);
+                        self.set_background_status(tr!("已計算 {n} 個資料夾的大小", n));
                     }
                     self.save_size_cache();
                 }

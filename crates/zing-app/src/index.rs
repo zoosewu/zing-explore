@@ -110,13 +110,13 @@ impl App {
             Ok(Response::Scanning { percent }) => {
                 // 索引建立完成前先逐資料夾計算，之後輪詢時改用索引
                 self.sizes.index_touched.insert(parent_key, 0);
-                self.set_status(tr!("索引服務正在建立索引（{percent}%），暫時逐資料夾計算大小", percent), false);
+                self.set_background_status(tr!("索引服務正在建立索引（{percent}%），暫時逐資料夾計算大小", percent));
                 self.fallback_sizes(&parent);
             }
             Ok(_) | Err(_) => {
                 if matches!(result, Err(QueryError::NotRunning)) && !self.sizes.hinted {
                     self.sizes.hinted = true;
-                    self.set_status(tr!("提示：在設定的「系統」開啟 NTFS 索引服務的「資料夾大小」，就能立即顯示所有資料夾的大小"), false);
+                    self.set_background_status(tr!("提示：在設定的「系統」開啟 NTFS 索引服務的「資料夾大小」，就能立即顯示所有資料夾的大小"));
                 }
                 self.sizes.index_touched.remove(&parent_key);
                 self.fallback_sizes(&parent);

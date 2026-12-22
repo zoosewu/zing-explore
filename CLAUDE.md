@@ -92,6 +92,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   資料夾改名、同磁碟移動資料夾：裡面任何檔案被開著（即使允許共用）都是存取被拒，執行中的程式卻不影響，事先猜不準，
   所以先自己 `MoveFileExW`（`inuse::move_dir`，存取被拒時短暫重試）：成功就完成（移動的記進進度的記錄供復原），
   存取被拒時查資料夾裡的檔案被誰開著、查到就說明（多個來源時已移動的移回去），查不到或其他錯誤才交給 Shell。
+  送進資源回收筒與批次重新命名的資料夾（`FileOp::shell_moves`）整個交給 Shell、不能先試，開始前以 Restart Manager 查裡面的
+  檔案有沒有被開著（`inuse::dirs_in_use`，程式檔不算：執行中只是映像、不妨礙改名）。批次重新命名同樣暫停改名項目之下的監看（`vacated`）。
   工作列按鈕的進度（`taskbar.rs`）：作業的狀態改變時 `App::sync_taskbar` 算出進度、有改變才送給專用執行緒呼叫 ITaskbarList3
   （會等 Explorer，不在 UI 執行緒）；超過 5 秒的作業完成時，送出的視窗（`FileOpDone` 的 `job`）不在前景就閃爍。
 - 復原／重做（`undo.rs`，`file.undo`／`file.redo`，Ctrl+Z／Ctrl+Y）：作業完成時檔案作業的執行緒依實際結果產生 `Undo`

@@ -9,6 +9,10 @@
 //! 不影響，事先猜不準，所以先自己改名（`move_dir`）：成功就完成；存取被拒時查資料夾裡的檔案被誰開著，
 //! 查到就說明，查不到（真的沒有權限）或其他錯誤（同名已存在要問是否合併…）才交給 Shell。
 //! 檔案本身改名不檢查：執行中的 exe 可以改名，被開著時 Windows 回報共用違規，Shell 會照常說明。
+//!
+//! 送進資源回收筒（同磁碟的移動）與批次重新命名的資料夾整個交給 Shell，不能先自己試：開始前以 Restart Manager
+//! 查裡面的檔案有沒有被開著（`dirs_in_use`）。程式檔（exe、dll…）不查：執行中的程式不影響改名，
+//! Restart Manager 卻會把它算成佔用。
 
 use std::os::windows::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +38,8 @@ const FOLDER_BUDGET: Duration = Duration::from_millis(300);
 const MAX_APPS: usize = 3;
 /// 查資料夾被誰佔用時最多登記幾個檔案（Restart Manager 約 0.2 ms 一個）
 const MAX_FILES: usize = 2000;
+/// 會被當成程式載入的檔案：執行中只是映射成映像，不妨礙資料夾改名，查佔用時略過
+const IMAGES: &[&str] = &["exe", "dll", "sys", "ocx", "cpl", "scr", "drv", "efi", "node", "pyd", "mui"];
 
 /// 自己改名或同磁碟移動資料夾的結果
 pub enum DirMove {
@@ -57,6 +63,8 @@ pub static TEST_LAST_MOVE: std::sync::Mutex<String> = std::sync::Mutex::new(Stri
 /// 常會暫時開著裡面的檔案
 pub fn move_dir(from: &str, to: &str) -> DirMove {
     zing_core::guard::io("改名或移動資料夾");
+    #[cfg(feature = "smoke")]
+    let started = Instant::now();
     let (f, t) = (wide_z(from), wide_z(to));
     let try_move = || unsafe { MoveFileExW(PCWSTR(f.as_ptr()), PCWSTR(t.as_ptr()), MOVE_FILE_FLAGS(0)) };
     let mut result = try_move();
@@ -75,27 +83,55 @@ pub fn move_dir(from: &str, to: &str) -> DirMove {
             DirMove::Done
         }
         Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => {
-            let apps = holders(&files_under(from));
+            let apps = holders(&files_under(from, Instant::now() + FOLDER_BUDGET));
             #[cfg(feature = "smoke")]
             {
-                *TEST_LAST_MOVE.lock().unwrap() = format!("存取被拒，佔用的程式：{apps:?}");
+                *TEST_LAST_MOVE.lock().unwrap() = format!("{from} → {to}：存取被拒，佔用的程式：{apps:?}（{} ms）", started.elapsed().as_millis());
             }
             if apps.is_empty() { DirMove::Shell } else { DirMove::Locked(dir_refusal(from, &apps)) }
         }
         Err(_) => DirMove::Shell,
     };
     #[cfg(feature = "smoke")]
-    if let Err(e) = &result
-        && e.code() != ERROR_ACCESS_DENIED.to_hresult()
-    {
-        *TEST_LAST_MOVE.lock().unwrap() = format!("錯誤 {:?}", e.code());
+    match &result {
+        Ok(()) => *TEST_LAST_MOVE.lock().unwrap() = format!("{from} → {to}：成功"),
+        Err(e) if e.code() != ERROR_ACCESS_DENIED.to_hresult() => *TEST_LAST_MOVE.lock().unwrap() = format!("{from} → {to}：錯誤 {:?}", e.code()),
+        Err(_) => {}
     }
     outcome
 }
 
-/// 資料夾裡的檔案（有時間與數量上限；連結不跟進）
-fn files_under(dir: &str) -> Vec<String> {
+/// 送進資源回收筒或批次重新命名的資料夾（`paths` 中的其他項目略過）裡有檔案被其他程式開著時的說明。
+/// 剛好在掃描的防毒、索引常會暫時開著檔案，所以查到時短暫重試，一直都在才算
+pub fn dirs_in_use(paths: &[String], cancel: &AtomicBool) -> Option<String> {
+    zing_core::guard::io("檢查資料夾裡的檔案是否被開著");
     let deadline = Instant::now() + FOLDER_BUDGET;
+    for p in paths.iter().filter(|p| is_plain_dir(p)) {
+        if cancel.load(Ordering::Relaxed) || Instant::now() > deadline {
+            return None;
+        }
+        let files = files_under(p, deadline);
+        if files.is_empty() {
+            continue;
+        }
+        let mut apps = holders(&files);
+        for _ in 0..2 {
+            if apps.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            apps = holders(&files);
+        }
+        if !apps.is_empty() {
+            return Some(dir_refusal(p, &apps));
+        }
+    }
+    None
+}
+
+/// 資料夾裡的檔案，程式檔除外（有時間與數量上限；連結不跟進）
+fn files_under(dir: &str, deadline: Instant) -> Vec<String> {
+    let image = |name: &str| name.rsplit_once('.').is_some_and(|(_, ext)| IMAGES.iter().any(|i| i.eq_ignore_ascii_case(ext)));
     let (mut files, mut stack) = (Vec::new(), vec![dir.to_string()]);
     while let Some(d) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else { continue };
@@ -104,11 +140,15 @@ fn files_under(dir: &str) -> Vec<String> {
                 return files;
             }
             let Ok(m) = e.metadata() else { continue };
-            let p = path::join(&d, &e.file_name().to_string_lossy());
+            let name = e.file_name().to_string_lossy().to_string();
             if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                 continue;
             }
-            if m.is_dir() { stack.push(p) } else { files.push(p) }
+            if m.is_dir() {
+                stack.push(path::join(&d, &name));
+            } else if !image(&name) {
+                files.push(path::join(&d, &name));
+            }
         }
     }
     files
@@ -298,6 +338,28 @@ mod tests {
         assert!(matches!(move_dir(&s(&a), &s(&c)), DirMove::Shell), "同名已存在");
         assert!(matches!(move_dir(&s(&a), &s(&b)), DirMove::Done));
         assert!(b.join("sub").join("log.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 送進資源回收筒、批次重新命名前：資料夾裡有檔案開著（即使允許共用）就說明是誰；程式檔、資料夾以外的項目不算
+    #[test]
+    fn dirs_in_use_names_holder() {
+        let dir = zing_core::testdir::dir().join(format!("zing-inuse-dirs-{}", std::process::id()));
+        let a = dir.join("a");
+        std::fs::create_dir_all(a.join("sub")).unwrap();
+        std::fs::write(a.join("sub").join("log.txt"), "x").unwrap();
+        std::fs::write(a.join("tool.dll"), "x").unwrap();
+        std::fs::write(dir.join("loose.txt"), "x").unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().to_string();
+        let cancel = AtomicBool::new(false);
+        let dll = std::fs::File::open(a.join("tool.dll")).unwrap();
+        let loose = std::fs::File::open(dir.join("loose.txt")).unwrap();
+        assert_eq!(dirs_in_use(&[s(&dir.join("loose.txt")), s(&a)], &cancel), None, "只有程式檔、資料夾外的檔案開著");
+        let held = std::fs::File::open(a.join("sub").join("log.txt")).unwrap();
+        let msg = dirs_in_use(&[s(&a)], &cancel).expect("應說明被佔用");
+        assert!(msg.starts_with("「a」裡有檔案正在被"), "{msg}");
+        drop((held, dll, loose));
+        assert_eq!(dirs_in_use(&[s(&a)], &cancel), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

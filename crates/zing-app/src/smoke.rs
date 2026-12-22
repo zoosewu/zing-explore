@@ -3066,7 +3066,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                     let renamed = exists(&format!("{busy}改"));
                     let file = exists(&path::join(&busy, r"記錄\執行記錄.txt"));
                     let last = crate::inuse::TEST_LAST_MOVE.lock().unwrap().clone();
-                    return Err(format!("狀態列：{st}（原名稱 {}、新名稱 {renamed}、檔案 {file}、改名：{last}）", exists(&busy)));
+                    return Err(format!("狀態列：{st}（原名稱 {}、新名稱 {renamed}、檔案 {file}、改名：{last}、狀態列記錄：{:?}）", exists(&busy), a.status_log));
                 }
                 expect("沒有改名", exists(&busy), true)
             }
@@ -3095,6 +3095,34 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         })
         .slow(),
     );
+    // 送進資源回收筒、批次重新命名整個交給 Shell：開始前查資料夾裡的檔案有沒有被開著（失敗時資料夾會真的進資源回收筒）
+    let busy_ops: [(&str, crate::shell::FileOp); 2] = [
+        ("送進資源回收筒", crate::shell::FileOp::Delete { paths: vec![busy.clone()], permanent: false }),
+        ("批次重新命名", crate::shell::FileOp::BatchRename { dir: d.clone(), pairs: vec![("佔用的資料夾".into(), "佔用的資料夾改".into())] }),
+    ];
+    for (what, op) in busy_ops {
+        v.push(
+            step(&format!("檔案作業：{what}裡面有開著的檔案的資料夾，不跳 UAC、說明被誰佔用"), move |_| {
+                with_app(move |a| {
+                    a.jobs_clear();
+                    a.submit_op(op);
+                });
+            }, {
+                let busy = busy.clone();
+                move |_, a| {
+                    let msg = match job_status(a) {
+                        Some(crate::jobs::JobStatus::Failed(m)) => m,
+                        s => return Err(format!("狀態：{s:?}")),
+                    };
+                    if !msg.contains("「佔用的資料夾」裡有檔案正在被") {
+                        return Err(format!("說明：{msg}"));
+                    }
+                    expect("資料夾還在", exists(&busy), true)
+                }
+            })
+            .slow(),
+        );
+    }
     v.push(step("檔案作業：關掉佔用的程式後改名資料夾成功（移除測試資料夾）", {
         let busy = busy.clone();
         move |_| {

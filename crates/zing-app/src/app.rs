@@ -844,6 +844,13 @@ impl App {
         self.invalidate();
     }
 
+    /// 背景工作的消息（例：資料夾大小算完）：不蓋掉還顯示著的錯誤，使用者才來得及看到
+    pub fn set_background_status(&mut self, text: impl Into<String>) {
+        if !matches!(self.status, Some((_, true, _))) {
+            self.set_status(text, false);
+        }
+    }
+
     pub fn clear_status(&mut self) {
         self.status = None;
         unsafe {
