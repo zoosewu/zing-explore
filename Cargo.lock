@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "zing-app"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "mlua",
  "serde",
@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "zing-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64",
  "criterion",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "zing-index"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "windows",
  "zing-core",
