@@ -192,7 +192,7 @@ pub enum Msg {
 /// 檔案作業完成後要選取（並可能進入重新命名）的項目
 pub struct Select {
     pub dir: String,
-    pub name: String,
+    pub names: Vec<String>,
     pub rename: bool,
 }
 

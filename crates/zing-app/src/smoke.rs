@@ -4924,9 +4924,30 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
         )
         .slow(),
     );
+    v.push(
+        step("壓縮檔：到目的資料夾貼上 zip 裡的檔案", {
+            let arc_out = arc_out.clone();
+            move |_| {
+                with_app(|a| a.navigate(a.active_pane, arc_out.clone(), true));
+            }
+        }, {
+            let arc_out = arc_out.clone();
+            move |_, a| {
+                at(a, &arc_out)?;
+                let (sources, dest) = (vec![path::join(&arc_zip, r"sub\a.txt")], arc_out.clone());
+                a.on_service_msg(crate::services::Msg::Paste { sources, dest, cut: false });
+                Ok(())
+            }
+        })
+        .slow(),
+    );
+    v.push(step("壓縮檔：貼上後選取解壓縮出來的檔案", |_| {}, |_, a| {
+        expect("選取", selected(a), vec!["a.txt".to_string()])?;
+        expect("可以復原", a.can_undo(), true)
+    }).slow());
     v.push(step("壓縮檔：回到測試資料夾（清除這幾步建的檔案）", {
         let d = d.clone();
-        let made = [arc_src.clone(), arc_out.clone(), arc_zip.clone(), arc_7z.clone()];
+        let made = [arc_src.clone(), arc_out.clone(), path::join(&d, "arc-test.zip"), arc_7z.clone()];
         move |_| {
             harness_io(|| {
                 for p in &made {

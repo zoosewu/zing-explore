@@ -319,6 +319,8 @@ pub struct App {
     crumb_menu: Option<String>,
     /// 最近關閉的分頁（`tab.reopen`，最新的在最後）
     closed_tabs: Vec<ClosedTab>,
+    /// 複製、移動到目前的資料夾、完成後要選取結果的作業：（作業, 分頁, 送出時的 `Tab::touched`）
+    pub(crate) selecting_ops: Vec<(crate::jobs::JobId, crate::services::TabId, u64)>,
     /// 第一次啟動（程式旁沒有 session.toml）：第一幀之後顯示歡迎畫面
     pub first_run: bool,
     pub(crate) session: Session,
@@ -499,6 +501,7 @@ impl App {
             side_return: None,
             crumb_menu: None,
             closed_tabs: Vec::new(),
+            selecting_ops: Vec::new(),
             first_run,
             session,
             win,
@@ -723,7 +726,7 @@ impl App {
                 }
                 if let Some(s) = select
                     && s.dir.eq_ignore_ascii_case(&tp) && p == self.active_pane && t == self.panes[p].active {
-                        self.panes[p].tabs[t].select_after_load(s.name.clone(), s.rename);
+                        self.panes[p].tabs[t].select_all_after_load(&s.names, s.rename);
                     }
                 self.refresh(p, t);
             }
@@ -1222,6 +1225,18 @@ impl App {
         tab.scroll = tab.scroll.clamp(0.0, max);
     }
 
+    /// 捲到看得見選取的項目：放得下就全部，放不下時從第一個開始；焦點在第一個
+    fn reveal_selection(&mut self, p: usize) {
+        let tab = self.panes[p].tab_mut();
+        let first = tab.focus;
+        if let Some(last) = (first..tab.view.len()).rev().find(|&i| tab.is_selected_view(i)) {
+            tab.focus = last;
+            self.ensure_visible(p);
+            self.panes[p].tab_mut().focus = first;
+        }
+        self.ensure_visible(p);
+    }
+
     pub fn set_sort(&mut self, key: SortKey, ascending: Option<bool>) {
         let tab = self.tab_mut();
         let asc = ascending.unwrap_or(if tab.spec.key == key { !tab.spec.ascending } else { key == SortKey::Name });
@@ -1294,7 +1309,9 @@ impl App {
                         self.query_listed_drives(p, t);
                     }
                     if let Some(rename) = selected {
-                        self.ensure_visible(p);
+                        if t == self.panes[p].active {
+                            self.reveal_selection(p);
+                        }
                         if rename && is_active {
                             self.start_rename();
                         }
@@ -1376,6 +1393,7 @@ impl App {
                 }
             }
             Msg::FileOpDone { dirs, error, select, renamed, origin, undo, job } => {
+                let select = self.op_select(job, select);
                 self.notify_job_done(job);
                 if let Some(e) = error {
                     self.set_status(e, true);

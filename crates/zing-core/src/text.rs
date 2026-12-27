@@ -2,6 +2,9 @@
 //! 全部直接在 UTF-16 切片上運作，避免排序/篩選時轉換字串。
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
+
+use crate::listing::Listing;
 
 /// 單一 UTF-16 單位的小寫折疊。ASCII 走快速路徑；代理字元原樣回傳。
 #[inline]
@@ -33,6 +36,63 @@ fn is_digit(c: u16) -> bool {
 
 pub fn eq_ignore_case(a: &[u16], b: &[u16]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| x == y || fold(x) == fold(y))
+}
+
+/// 一組名稱，不分大小寫查詢（規則與 `eq_ignore_case` 相同）；掃過整個清單時用
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NameSet(HashSet<Vec<u16>>);
+
+fn folded(name: impl IntoIterator<Item = u16>) -> impl Iterator<Item = u16> {
+    name.into_iter().map(|c| fold(c) as u16)
+}
+
+impl NameSet {
+    pub fn new(names: &[String]) -> Self {
+        Self(names.iter().map(|n| folded(n.encode_utf16()).collect()).collect())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// 回傳 false 表示已經有了
+    pub fn insert(&mut self, name: &str) -> bool {
+        self.0.insert(folded(name.encode_utf16()).collect())
+    }
+
+    pub fn contains_str(&self, name: &str) -> bool {
+        self.0.contains(&folded(name.encode_utf16()).collect::<Vec<u16>>())
+    }
+
+    /// `view` 中名稱在這一組裡的（依順序）
+    pub fn find_in(&self, l: &Listing, view: &[u32]) -> Vec<usize> {
+        if self.0.is_empty() {
+            return Vec::new();
+        }
+        // 重複使用同一個緩衝區，不為每個名稱配置記憶體
+        let mut buf = Vec::new();
+        let mut has = |i: u32| {
+            buf.clear();
+            buf.extend(folded(l.name(i as usize).iter().copied()));
+            self.0.contains(&buf)
+        };
+        (0..view.len()).filter(|&k| has(view[k])).collect()
+    }
+
+    /// 把 `view` 中名稱在這一組裡的移到最前面，其餘順序不變；回傳移了幾個
+    pub fn bring_to_front(&self, l: &Listing, view: &mut Vec<u32>) -> usize {
+        let at = self.find_in(l, view);
+        let front: Vec<u32> = at.iter().map(|&k| view[k]).collect();
+        let mut next = at.iter().peekable();
+        let mut k = 0;
+        view.retain(|_| {
+            let hit = next.next_if(|&&n| n == k).is_some();
+            k += 1;
+            !hit
+        });
+        view.splice(0..0, front);
+        at.len()
+    }
 }
 
 /// 自然排序（類檔案總管）：數字段以數值比較，其餘不分大小寫。
@@ -164,6 +224,21 @@ mod tests {
 
     fn nc(a: &str, b: &str) -> Ordering {
         natural_cmp(&wide(a), &wide(b))
+    }
+
+    #[test]
+    fn name_set_brings_matches_to_front_in_order() {
+        let mut l = Listing::default();
+        for n in ["a", "B", "c", "报告", "É"] {
+            l.push_str(n, 0, 0, 0);
+        }
+        let set = NameSet::new(&["é".into(), "b".into(), "不存在".into()]);
+        let mut view = vec![4, 3, 2, 1, 0];
+        assert_eq!(set.bring_to_front(&l, &mut view), 2);
+        assert_eq!(view, [4, 1, 3, 2, 0], "彼此與其餘的順序都不變");
+        assert_eq!(NameSet::default().bring_to_front(&l, &mut view), 0);
+        assert_eq!(view, [4, 1, 3, 2, 0]);
+        assert!(set.contains_str("B") && !set.contains_str("bb"));
     }
 
     #[test]

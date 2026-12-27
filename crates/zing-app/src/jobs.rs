@@ -208,11 +208,25 @@ impl App {
             return None;
         }
         let (title, glyph) = describe(&op);
+        let into_tab = matches!(&op, FileOp::Transfer { dest, .. } if dest.eq_ignore_ascii_case(&self.tab().path));
         let (id, ctl) = self.fileops.submit(op, origin)?;
+        if into_tab {
+            let tab = self.tab();
+            self.selecting_ops.push((id, tab.id, tab.touched()));
+        }
         let info = JobInfo { id, title, glyph, ctl };
         self.broadcast(crate::hub::Shared::JobAdded(info.clone()));
         self.add_job(info);
         Some(id)
+    }
+
+    /// 作業完成後要選取的項目。貼上（佇列中的作業）可能很久：這段時間使用者在別的分頁、換了資料夾
+    /// 或自己改了選取，就不換掉（接著按 Delete 的對象才不會變）
+    pub fn op_select(&mut self, job: Option<JobId>, select: Option<crate::services::Select>) -> Option<crate::services::Select> {
+        let Some(id) = job else { return select };
+        let k = self.selecting_ops.iter().position(|o| o.0 == id)?;
+        let (_, tab, touched) = self.selecting_ops.swap_remove(k);
+        select.filter(|_| (self.tab().id, self.tab().touched()) == (tab, touched))
     }
 
     /// 作業佇列中的工作已結束（完成、失敗、取消；不在清單中也算）

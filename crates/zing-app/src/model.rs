@@ -9,7 +9,7 @@ use zing_core::folderview::{FolderView, ViewMode};
 use zing_core::listing::Listing;
 use zing_core::path;
 use zing_core::sort::{SortSpec, filter_order};
-use zing_core::text::Pattern;
+use zing_core::text::{NameSet, Pattern};
 
 use crate::services::{self, Notifier, TabId, Watcher};
 
@@ -33,6 +33,8 @@ pub struct Tab {
     selected: Vec<bool>,
     /// 可見的選取項目數與總大小：選取、清單、篩選改變時更新（繪製時直接讀，不必每一幀掃過清單）
     sel: (usize, u64),
+    /// 使用者每次改變選取就遞增：貼上完成時選取已經改過就不再換掉它（`App::op_select`）
+    touched: u64,
     /// 焦點（view 索引）
     pub focus: usize,
     pub anchor: usize,
@@ -91,7 +93,7 @@ pub struct Offline {
 
 /// 列舉完成後要選取的項目
 struct PendingSelect {
-    name: String,
+    names: NameSet,
     /// 選取後進入重新命名
     rename: bool,
     /// 還能再等幾次列舉完成（找不到就減一，到 0 就放棄）
@@ -137,6 +139,7 @@ impl Tab {
             view: Vec::new(),
             selected: Vec::new(),
             sel: (0, 0),
+            touched: 0,
             focus: 0,
             anchor: 0,
             scroll: 0.0,
@@ -186,6 +189,7 @@ impl Tab {
         self.view.clear();
         self.selected.clear();
         self.sel = (0, 0);
+        self.touched += 1;
         self.focus = 0;
         self.anchor = 0;
         self.scroll = 0.0;
@@ -369,7 +373,16 @@ impl Tab {
 
     /// 列舉完成後選取 `name`（`rename`：接著重新命名）。找不到就再等一次列舉完成（新項目可能比通知早一步列舉完成），還是沒有就放棄
     pub fn select_after_load(&mut self, name: String, rename: bool) {
-        self.pending_select = Some(PendingSelect { name, rename, tries: 2 });
+        self.select_all_after_load(&[name], rename);
+    }
+
+    /// 同上，選取多個項目（貼上的檔案）：列出了任何一個就選取
+    pub fn select_all_after_load(&mut self, names: &[String], rename: bool) {
+        self.pending_select = Some(PendingSelect { names: NameSet::new(names), rename, tries: 2 });
+    }
+
+    pub fn touched(&self) -> u64 {
+        self.touched
     }
 
     /// 選取 `name`：目前的清單中有就馬上選、回傳 true；載入中或還沒列出就等列舉完成（`select_after_load`）
@@ -386,8 +399,15 @@ impl Tab {
 
     fn take_pending_select(&mut self) -> Option<bool> {
         let mut p = self.pending_select.take()?;
-        if let Some(i) = self.find_view(&p.name) {
-            self.select_only(i);
+        let found = p.names.find_in(&self.listing, &self.view);
+        if let Some(&first) = found.first() {
+            // 程式選取的不算使用者改變選取（接連貼上時，後一次仍要選取）
+            let touched = self.touched;
+            self.select_only(first);
+            for i in found {
+                self.set_selected(self.view[i] as usize, true);
+            }
+            self.touched = touched;
             return Some(p.rename);
         }
         p.tries -= 1;
@@ -525,6 +545,7 @@ impl Tab {
             return;
         }
         *s = on;
+        self.touched += 1;
         let size = self.listing.entries[entry].size;
         if on {
             self.sel.0 += 1;
@@ -568,6 +589,7 @@ impl Tab {
     pub fn clear_selection(&mut self) {
         self.selected.iter_mut().for_each(|s| *s = false);
         self.sel = (0, 0);
+        self.touched += 1;
     }
 
     pub fn select_only(&mut self, view_idx: usize) {
@@ -605,6 +627,7 @@ impl Tab {
         for &v in &self.view {
             self.selected[v as usize] = true;
         }
+        self.touched += 1;
         self.recount_selection();
     }
 
@@ -612,6 +635,7 @@ impl Tab {
         for &v in &self.view {
             self.selected[v as usize] ^= true;
         }
+        self.touched += 1;
         self.recount_selection();
     }
 
@@ -1526,6 +1550,24 @@ mod load_tests {
         t.begin_refresh();
         t.begin_load();
         assert_eq!(done(&mut t, &["a", "z"]), Listed::Done { selected: None, refresh: false });
+    }
+
+    #[test]
+    fn pasted_items_are_all_selected_and_not_counted_as_user_change() {
+        let mut t = tab();
+        t.begin_load();
+        done(&mut t, &["a", "m", "z"]);
+        t.select_only(1);
+        let touched = t.touched();
+        t.select_all_after_load(&["C".into(), "b".into(), "被篩選掉".into()], false);
+        t.begin_refresh();
+        t.begin_load();
+        assert_eq!(done(&mut t, &["a", "b", "c", "m", "z"]), Listed::Done { selected: Some(false), refresh: false });
+        assert_eq!(t.target_paths(), [r"C:\x\b", r"C:\x\c"]);
+        assert_eq!((t.focus, t.anchor, t.selection_count().0), (1, 1, 2));
+        assert_eq!(t.touched(), touched);
+        t.toggle(0);
+        assert_ne!(t.touched(), touched);
     }
 
     #[test]

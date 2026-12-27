@@ -211,6 +211,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。
+- 貼上（複製、移動到目前的資料夾）完成後選取實際建立的項目並捲到看得見（`Select::names` 來自進度記錄）：
+  送出時記下分頁與 `Tab::touched`（`App::selecting_ops`），完成時不同（使用者改了選取、換了資料夾）就不換掉選取（`App::op_select`）。
 - `WindowInit::inherit` 是 None 時（第一個視窗）共用狀態用 session.toml 讀到的；從視窗開新視窗一律給 `inherit_for_new_window()`。
 - 剪下的項目畫成半透明（與隱藏檔相同），直到剪貼簿換掉為止（`cut.rs`：剪貼簿改變時剪下的視窗請它的 ShellHost 以
   `OleIsCurrentClipboard` 確認資料物件還在；不比對剪貼簿序號，其他程式讀取延遲產生的格式時序號也會變；經 `Shared::Cut`、

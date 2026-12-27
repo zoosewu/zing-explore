@@ -308,7 +308,11 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                     Err(_) => None,
                 };
                 let (error, select) = match result {
-                    Ok(Some(name)) => (None, select.map(|s| Select { name, ..s })),
+                    Ok(Some(name)) => (None, select.map(|s| Select { names: vec![name], ..s })),
+                    // 複製、移動：實際建立的項目（同名時 Shell 會改名、使用者可能略過）
+                    Ok(None) if matches!(original, FileOp::Transfer { .. }) => {
+                        (None, select.map(|s| Select { names: created_in(&s.dir, &log.lock().unwrap()), ..s }).filter(|s| !s.names.is_empty()))
+                    }
                     Ok(None) => (None, select),
                     Err(_) if cancelled => (None, None),
                     Err(e) => (Some(e.message()), None),
@@ -410,7 +414,9 @@ impl Progress {
         if hr.is_err() {
             return;
         }
-        let (Some(old), Some(new)) = (item.as_ref().and_then(|i| item_name(i, SIGDN_FILESYSPATH)), new.as_ref().and_then(|i| item_name(i, sigdn))) else {
+        // 壓縮檔裡的項目沒有檔案系統路徑，用解析名稱（`D:\a.zip\x.txt`）
+        let source = |i: &IShellItem| item_name(i, SIGDN_FILESYSPATH).or_else(|| item_name(i, SIGDN_DESKTOPABSOLUTEPARSING));
+        let (Some(old), Some(new)) = (item.as_ref().and_then(source), new.as_ref().and_then(|i| item_name(i, sigdn))) else {
             return;
         };
         self.log.lock().unwrap().push((old, new));
@@ -543,16 +549,16 @@ fn affected(op: &FileOp) -> (Vec<String>, Option<Select>) {
             if *mov {
                 dirs.extend(sources.iter().map(parent));
             }
-            (dirs, None)
+            (dirs, Some(Select { dir: dest.clone(), names: Vec::new(), rename: false }))
         }
         FileOp::Delete { paths, .. } => (paths.iter().map(parent).collect(), None),
         FileOp::Restore { items } => (items.iter().map(|(_, dir, _)| dir.clone()).collect(), None),
         FileOp::Rename { path, new_name } => {
             let dir = parent(path);
-            (vec![dir.clone()], Some(Select { dir, name: new_name.clone(), rename: false }))
+            (vec![dir.clone()], Some(Select { dir, names: vec![new_name.clone()], rename: false }))
         }
         FileOp::NewFolder { dir } | FileOp::NewFile { dir } | FileOp::NewFileWith { dir, .. } => {
-            (vec![dir.clone()], Some(Select { dir: dir.clone(), name: String::new(), rename: true }))
+            (vec![dir.clone()], Some(Select { dir: dir.clone(), names: Vec::new(), rename: true }))
         }
         FileOp::BatchRename { dir, .. } => (vec![dir.clone()], None),
         FileOp::Sync { copies, removes } => {
@@ -563,6 +569,11 @@ fn affected(op: &FileOp) -> (Vec<String>, Option<Select>) {
         }
         FileOp::SetBackground { dir, .. } => (vec![dir.clone()], None),
     }
+}
+
+/// 進度記錄中直接建立在 `dir` 的項目的名稱
+fn created_in(dir: &str, log: &[(String, String)]) -> Vec<String> {
+    log.iter().filter(|(_, new)| path::parent(new).is_some_and(|p| p.eq_ignore_ascii_case(dir))).map(|(_, new)| path::file_name(new).to_string()).collect()
 }
 
 /// 一次 IFileOperation 改多個名稱：(完整路徑, 新名稱)
