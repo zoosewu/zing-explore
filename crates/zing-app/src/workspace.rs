@@ -38,7 +38,7 @@ impl App {
             let step = (32.0 * self.gfx.scale()) as i32;
             (p.x + step, p.y + step, p.w, p.h)
         });
-        let (isolated, inherit) = (self.isolated, self.inherit_for_new_window());
+        let (isolated, inherit) = (self.isolated, Some(self.inherit_for_new_window()));
         crate::hub::open_window(crate::hub::WindowInit { restore: Some(w), rect, isolated, inherit, ..Default::default() });
         Ok(())
     }

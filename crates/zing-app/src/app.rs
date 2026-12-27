@@ -652,7 +652,7 @@ impl App {
             return;
         }
         for w in std::mem::take(&mut self.session.windows) {
-            crate::hub::open_window(crate::hub::WindowInit { restore: Some(w), ..Default::default() });
+            crate::hub::open_window(crate::hub::WindowInit { restore: Some(w), inherit: Some(self.inherit_for_new_window()), ..Default::default() });
         }
     }
 
@@ -662,7 +662,7 @@ impl App {
             let step = (32.0 * self.gfx.scale()) as i32;
             (w.x + step, w.y + step, w.w, w.h)
         });
-        let (isolated, inherit) = (self.isolated, self.inherit_for_new_window());
+        let (isolated, inherit) = (self.isolated, Some(self.inherit_for_new_window()));
         crate::hub::open_window(crate::hub::WindowInit { open: Some(path), rect, isolated, inherit, ..Default::default() });
     }
 

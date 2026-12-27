@@ -167,7 +167,9 @@ fn run(init: hub::WindowInit) -> windows::core::Result<()> {
     // 先建立 App 並開始背景列舉，再顯示視窗：資料可能在第一幀前就到了
     let info = hub::WinInfo { id, primary, isolated };
     let mut app = app::App::new(hwnd, dpi, perf, smoke.as_ref().map(|s| s.dir().to_string()), open, info, restore)?;
-    app.inherit(inherit);
+    if let Some(inherit) = inherit {
+        app.inherit(inherit);
+    }
     app::apply_window_theme(hwnd, &app.theme);
     window::refresh_edit_style(&app);
     window::APP.with(|a| *a.borrow_mut() = Some(app));

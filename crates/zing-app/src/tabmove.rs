@@ -116,7 +116,7 @@ impl App {
             restore: Some(crate::settings::WindowSession { panes: vec![drop.pane_state()], ..Default::default() }),
             rect,
             isolated: self.isolated,
-            inherit: self.inherit_for_new_window(),
+            inherit: Some(self.inherit_for_new_window()),
             ..Default::default()
         });
     }

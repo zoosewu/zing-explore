@@ -174,7 +174,7 @@ impl App {
                 ..Default::default()
             }),
             rect,
-            inherit: self.inherit_for_new_window(),
+            inherit: Some(self.inherit_for_new_window()),
             ..Default::default()
         });
         true

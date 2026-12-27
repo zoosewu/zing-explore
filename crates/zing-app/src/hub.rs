@@ -32,8 +32,8 @@ pub struct WindowInit {
     pub rect: Option<(i32, i32, i32, i32)>,
     /// Hub 指定的編號（開啟的順序）
     pub id: u32,
-    /// 從開它的視窗接手的共用狀態
-    pub inherit: Inherit,
+    /// 從開它的視窗接手的共用狀態；None（第一個視窗、沒有開它的視窗）時用 session.toml 讀到的
+    pub inherit: Option<Inherit>,
 }
 
 /// 新視窗從開它的視窗接手的狀態：復原與重做的堆疊、進行中的檔案作業（之後的變化經 `Shared` 同步）
