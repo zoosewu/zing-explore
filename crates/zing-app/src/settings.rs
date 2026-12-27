@@ -173,6 +173,9 @@ pub struct Session {
     /// 存起來的工作區（workspace.rs）
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<Workspace>,
+    /// 每個資料夾置頂的項目（pins.rs）
+    #[serde(skip_serializing_if = "zing_core::pins::Pins::is_empty")]
+    pub pins: zing_core::pins::Pins,
     /// 第二個以後的視窗（多視窗）；第一個視窗就是上面的欄位，舊版讀得懂
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<WindowSession>,
@@ -212,6 +215,7 @@ impl Default for Session {
             palette_recent: Vec::new(),
             recent_folders: Vec::new(),
             workspaces: Vec::new(),
+            pins: Default::default(),
             windows: Vec::new(),
         }
     }
@@ -327,6 +331,16 @@ pub fn ensure_user_config() -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_roundtrip_and_old_session_reads() {
+        assert!(!toml::to_string(&Session::default()).unwrap().contains("pins"), "沒有置頂就不寫");
+        let mut s = Session { workspaces: vec![Workspace::default()], windows: vec![WindowSession::default()], ..Default::default() };
+        s.pins.set(r"D:\專案 a.b", &["說明.md".into(), "[x] 'y'".into()], true);
+        let back: Session = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert!(toml::from_str::<Session>("active_pane = 0").unwrap().pins.is_empty());
+    }
 
     #[test]
     fn tab_looks_only_when_customized() {

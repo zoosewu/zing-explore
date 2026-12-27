@@ -46,6 +46,8 @@ cargo build --release
   Any file or folder can get a picture of your choice with "Set thumbnail…" in the context menu (it survives renames and moves within the same volume; "Remove custom thumbnail" restores the default)
 - Favorites: `Ctrl+D` or "Add to Favorites" in the context menu; remove with the tree's context menu; reorder with `Ctrl+↑` / `Ctrl+↓` in the tree or "Move up / Move down" in the context menu
   (the order is saved in `session.toml`; favorites from the config file can be reordered too)
+- Pin to top: right-click "Pin to top" keeps the selected files or folders first in the current folder whatever the sort order; "Unpin from top" undoes it.
+  Items renamed in zing stay pinned (stored in `session.toml`)
 - After pasting, the pasted files are selected and scrolled into view (unless you changed the selection meanwhile)
 - Folder contents update automatically when they change
 - Three built-in styles, each with dark / light variants that can follow the system: Compact (default; dense, square corners, full path), Fluent (roomy, rounded) and

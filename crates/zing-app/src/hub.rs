@@ -45,6 +45,7 @@ pub struct Inherit {
     pub cut: crate::cut::CutMarks,
     pub recent: Vec<String>,
     pub workspaces: Vec<crate::settings::Workspace>,
+    pub pins: zing_core::pins::Pins,
 }
 
 /// App 知道的、關於自己這個視窗的事
@@ -84,6 +85,8 @@ pub enum Shared {
     Recent(Vec<String>),
     /// 工作區（workspace.rs）
     Workspaces(Vec<crate::settings::Workspace>),
+    /// 置頂的項目（pins.rs）
+    Pins(zing_core::pins::Pins),
 }
 
 /// 冒煙測試問其他視窗的狀態
@@ -102,6 +105,8 @@ pub struct Probe {
     pub strip_end: Option<(i32, i32)>,
     pub jobs: Vec<crate::jobs::JobId>,
     pub undo: Option<String>,
+    /// 作用中的分頁最前面有幾個置頂的項目
+    pub pinned: usize,
 }
 
 /// 暫停其他視窗的監看：Hub 先告訴作業執行緒要等幾個視窗，各視窗暫停後回報

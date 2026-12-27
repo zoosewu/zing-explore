@@ -211,6 +211,10 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
 - 命令列的按鈕、樹狀列的我的最愛可以直接拖曳排序（`Press::BarButton`、`Press::Favorite`）：放開時沒有拖曳才執行／開啟
   （按下就開啟會捲動樹狀列、開出選單，拖曳的對象就不在游標下）。網址列（每一層、空白處）與欄位標題的右鍵選單在 `ctxmenu.rs`。
 - 內容對話方塊一律經 `App::show_properties`（命令、樹狀列的右鍵選單、Alt+雙擊清單或樹狀列；冒煙測試以 `ctxmenu::TEST_PROPERTIES` 記下對象）。
+- 置頂（`file.pin`，pins.rs；資料與規則在 `zing_core::pins`）：排序不看置頂，`Tab` 產生 `view` 時（`fill_view`，唯一一處）
+  才把置頂的移到最前面，`Tab::pinned` 是最前面有幾個（繪製只看它，不逐列查名稱）。名稱在 `App::load` 時給分頁。
+  存在 session.toml（`Session::pins`，`Shared::Pins`、`Inherit`）。改名、批次改名、移動時記錄跟著換：`FileOpDone` 的
+  `relocated`（shell.rs 的 `relocated`），新增會改變路徑的作業時同步更新；刪除、移走的項目記錄留著，復原後仍是置頂。
 - 貼上（複製、移動到目前的資料夾）完成後選取實際建立的項目並捲到看得見（`Select::names` 來自進度記錄）：
   送出時記下分頁與 `Tab::touched`（`App::selecting_ops`），完成時不同（使用者改了選取、換了資料夾）就不換掉選取（`App::op_select`）。
 - `WindowInit::inherit` 是 None 時（第一個視窗）共用狀態用 session.toml 讀到的；從視窗開新視窗一律給 `inherit_for_new_window()`。
@@ -411,7 +415,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   圖示與版本資訊由 `build.rs` 以 Windows SDK 的 `rc.exe` 編譯進執行檔。
 - 資料存放位置：
   - 使用者的設定與習慣放在 `zing.exe` 所在的資料夾（可攜式，重灌系統不受影響）：`config.toml`（設定）、
-    `themes\*.toml`（主題）與主題的圖片、`session.toml`（每個視窗的位置與分頁、我的最愛與其順序、命令面板最近使用）、
+    `themes\*.toml`（主題）與主題的圖片、`session.toml`（每個視窗的位置與分頁、我的最愛與其順序、命令面板最近使用、置頂的項目）、
     `keys.toml`（快速鍵編輯器寫的按鍵，只含與預設＋config.toml 不同的，見 `zing_core::keyedit`）、
     `toolbar.toml`（命令列的按鈕，「自訂命令列」寫的，見 `zing_core::cmdbar`）、`script-settings.toml`（腳本的 `setting()`）。
     路徑一律經 `settings::app_dir()`。

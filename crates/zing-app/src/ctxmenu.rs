@@ -53,6 +53,7 @@ const FILE_ITEMS: &[Entry] = &[
     Entry::Cmd("file.rename"),
     Entry::Cmd("file.delete"),
     Entry::Separator,
+    Entry::Cmd("file.pin"),
     Entry::Cmd("file.copypath"),
     Entry::Cmd("file.sha256"),
 ];

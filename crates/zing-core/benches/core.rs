@@ -138,6 +138,8 @@ fn benches(c: &mut Criterion) {
         b.iter(|| sorted_order(black_box(&l), SortSpec { key: SortKey::Size, ascending: false }))
     });
     let sorted = sorted_order(&l, SortSpec::default());
+    let pins = zing_core::text::NameSet::new(&(0..5).map(|i| l.name_string(i * 1000)).collect::<Vec<_>>());
+    c.bench_function("pins_100k", |b| b.iter(|| pins.bring_to_front(black_box(&l), &mut sorted.clone())));
     let p = Pattern::new("report_99");
     c.bench_function("filter_100k_substring", |b| b.iter(|| filter_order(black_box(&l), &sorted, &p, true)));
     let g = Pattern::new("*9?.rs");

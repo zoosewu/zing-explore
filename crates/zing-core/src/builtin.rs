@@ -98,6 +98,7 @@ builtins! {
     FileUndo, FILE, Some("undo") => spec("file.undo", &[], tr_key!("復原上一個檔案作業（重新命名、移動、複製、新增、刪除到資源回收筒）"), "file.undo()");
     FileRedo, FILE, Some("redo") => spec("file.redo", &[], tr_key!("重做復原的檔案作業"), "file.redo()");
     FileCopypath, FILE, Some("link") => spec("file.copypath", &[], tr_key!("複製選取項目的完整路徑"), "file.copypath()");
+    FilePin, FILE, Some("pin") => spec("file.pin", &[], tr_key!("把選取的項目在目前的資料夾置頂（不論怎麼排序都在最前面）；都已置頂時取消置頂"), "file.pin()");
     FileSha256, FILE, None => spec("file.sha256", &[], tr_key!("計算選取檔案的 SHA-256，結果複製到剪貼簿（多個檔案時每行是「雜湊值 *名稱」）"), "file.sha256()");
     FileUnblock, FILE, None => spec("file.unblock", &[], tr_key!("解除封鎖選取的檔案：移除從網路下載的標記，開啟時不再出現安全性警告"), "file.unblock()");
     Copy, FILE, Some("copy") => spec(
@@ -376,6 +377,7 @@ pub const PRESETS: &[Preset] = &[
     titled_short("view.mode small", tr_key!("檢視：小縮圖"), tr_key!("小縮圖")),
     titled_short("view.mode medium", tr_key!("檢視：中縮圖"), tr_key!("中縮圖")),
     titled_short("view.mode large", tr_key!("檢視：大縮圖"), tr_key!("大縮圖")),
+    titled_short("file.pin", tr_key!("置頂／取消置頂"), tr_key!("置頂")),
     titled_short("thumb.set", tr_key!("設定縮圖…（目前的項目）"), tr_key!("設定縮圖…")),
     titled_short("thumb.clear", tr_key!("移除自訂縮圖（目前的項目）"), tr_key!("移除自訂縮圖")),
     titled_short("folder.setbackground", tr_key!("設為資料夾背景（目前的圖片）"), tr_key!("設為資料夾背景")),

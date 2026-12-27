@@ -256,7 +256,7 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                     // 排隊中就取消了
                     n.job(*id, JobEvent::Finished { error: None, cancelled: true });
                     // 還沒開始就沒有暫停監看
-                    n.done(Msg::FileOpDone { dirs: Vec::new(), error: None, select: None, renamed: None, origin, undo: None, job: Some(*id) });
+                    n.done(Msg::FileOpDone { dirs: Vec::new(), error: None, select: None, renamed: None, relocated: Vec::new(), origin, undo: None, job: Some(*id) });
                     continue;
                 }
                 // 進度回呼記下的（原本的路徑, 新的項目），完成後用來產生復原（undo.rs）
@@ -307,6 +307,7 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                     Ok(created) => crate::undo::undo_of(&original, created.as_deref(), &log.lock().unwrap()),
                     Err(_) => None,
                 };
+                let relocated = relocated(&original, result.is_ok(), &log.lock().unwrap());
                 let (error, select) = match result {
                     Ok(Some(name)) => (None, select.map(|s| Select { names: vec![name], ..s })),
                     // 複製、移動：實際建立的項目（同名時 Shell 會改名、使用者可能略過）
@@ -322,7 +323,7 @@ fn spawn_worker(name: &str, n: Route, use_index: bool) -> Sender<Queued> {
                 }
                 // 作業佇列介面會顯示錯誤，狀態列不再重複
                 let error = if job.is_some() { None } else { error };
-                n.done(Msg::FileOpDone { dirs, error, select, renamed, origin, undo: undo.map(Box::new), job: job.map(|(id, _)| id) });
+                n.done(Msg::FileOpDone { dirs, error, select, renamed, relocated, origin, undo: undo.map(Box::new), job: job.map(|(id, _)| id) });
             }
         })
         .expect("無法建立檔案作業執行緒");
@@ -574,6 +575,19 @@ fn affected(op: &FileOp) -> (Vec<String>, Option<Select>) {
 /// 進度記錄中直接建立在 `dir` 的項目的名稱
 fn created_in(dir: &str, log: &[(String, String)]) -> Vec<String> {
     log.iter().filter(|(_, new)| path::parent(new).is_some_and(|p| p.eq_ignore_ascii_case(dir))).map(|(_, new)| path::file_name(new).to_string()).collect()
+}
+
+/// 作業讓哪些項目換了路徑：（舊的, 新的完整路徑）。移動以進度記錄為準（中途取消時已移走的也算）
+fn relocated(op: &FileOp, ok: bool, log: &[(String, String)]) -> Vec<(String, String)> {
+    match op {
+        FileOp::Rename { path: p, new_name } if ok => path::parent(p).map(|d| (p.clone(), path::join(&d, new_name))).into_iter().collect(),
+        FileOp::BatchRename { dir, pairs } if ok => pairs.iter().map(|(o, n)| (path::join(dir, o), path::join(dir, n))).collect(),
+        FileOp::Transfer { sources, mov: true, .. } => {
+            let sources: std::collections::HashSet<String> = sources.iter().map(|s| s.to_lowercase()).collect();
+            log.iter().filter(|(old, _)| sources.contains(&old.to_lowercase())).cloned().collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// 一次 IFileOperation 改多個名稱：(完整路徑, 新名稱)

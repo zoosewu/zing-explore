@@ -113,6 +113,7 @@ impl App {
             {
                 Some(tr!("壓縮檔是唯讀的"))
             }
+            "file.pin" if self.pin_disabled().is_some() => self.pin_disabled(),
             "file.delete" | "file.delete --permanent" if tree_kind == Some(NodeKind::Drive) => Some(tr!("磁碟機不能刪除")),
             // 磁碟機的重新命名是改標籤（drives.rs）
             "file.rename" if tree_kind == Some(NodeKind::Drive) => tree_path.and_then(|p| self.drive_label_for_edit(p).err()),
@@ -124,7 +125,7 @@ impl App {
             "file.sha256" if in_archive => Some(tr!("壓縮檔裡的檔案要先解壓縮")),
             "file.sha256" | "file.unblock" if self.focus == crate::app::Focus::Tree => Some(tr!("只能對檔案這樣做")),
             "file.cut" | "file.copy" | "file.delete" | "file.delete --permanent" | "file.rename" | "file.batchrename" | "thumb.set" | "thumb.clear"
-            | "file.sha256" | "file.unblock"
+            | "file.sha256" | "file.unblock" | "file.pin"
                 if !has_sel =>
             {
                 Some(tr!("請先選取項目"))
@@ -211,6 +212,9 @@ impl App {
         {
             let label = tr!("復原：{what}", what = what.to_string());
             return MenuItem { label, ..self.cmd_menu_item_plain(cmd) };
+        }
+        if cmd == "file.pin" && self.targets_pinned() {
+            return MenuItem { label: tr!("取消置頂").into(), ..self.cmd_menu_item_plain(cmd) };
         }
         self.cmd_menu_item_plain(cmd)
     }

@@ -27,6 +27,7 @@ pub mod offline;
 pub mod ntfs;
 pub mod palette;
 pub mod path;
+pub mod pins;
 pub mod prefs;
 pub mod scriptapi;
 pub mod sort;

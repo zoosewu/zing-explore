@@ -58,6 +58,8 @@ pub enum Msg {
         error: Option<String>,
         select: Option<Select>,
         renamed: Option<(String, String)>,
+        /// 改名、批次改名、移動的項目（舊的, 新的完整路徑）：置頂的記錄跟著換（pins.rs）
+        relocated: Vec<(String, String)>,
         origin: crate::shell::Origin,
         undo: Option<Box<crate::undo::Undo>>,
         /// 作業佇列中的作業（複製、移動、刪除…；改名、新增資料夾沒有）

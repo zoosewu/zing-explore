@@ -6901,6 +6901,169 @@ function smoke_auto() end
             let _ = harness_io(|| std::fs::remove_file(&p));
         }
     }, |_, a| expect("編輯結束", a.edit.is_none(), true)));
+    // ------------------------------------------------ 置頂（pins.rs）、貼上後選取
+    // 放在隱藏的 .jobs 裡，不影響其他步驟的清單
+    let pin_dir = path::join(&d, r".jobs\置頂測試");
+    let pin_src = path::join(&d, r".jobs\置頂來源");
+    fn first(a: &App, n: usize) -> Vec<String> {
+        names(a).into_iter().take(n).collect()
+    }
+    fn pick(a: &mut App, list: &[&str]) {
+        a.focus = Focus::List;
+        a.tab_mut().clear_selection();
+        for n in list {
+            if let Some(i) = a.tab().find_view(n) {
+                a.tab_mut().toggle(i);
+            }
+        }
+    }
+    v.push(
+        step("置頂：開啟測試資料夾", {
+            let (pin_dir, pin_src) = (pin_dir.clone(), pin_src.clone());
+            move |_| {
+                harness_io(|| {
+                    let _ = std::fs::create_dir_all(path::join(&pin_dir, "子資料夾"));
+                    let _ = std::fs::create_dir_all(&pin_src);
+                    for i in 0..120 {
+                        let _ = std::fs::write(path::join(&pin_dir, &format!("檔案 {i:03}.txt")), "x");
+                    }
+                    for n in ["檔案 100a.txt", "檔案 100b.txt"] {
+                        let _ = std::fs::write(path::join(&pin_src, n), "貼上");
+                    }
+                });
+                with_app(|a| a.navigate(a.active_pane, pin_dir.clone(), true));
+            }
+        }, {
+            let pin_dir = pin_dir.clone();
+            move |_, a| {
+                at(a, &pin_dir)?;
+                expect("項目數", a.tab().view.len(), 121)
+            }
+        })
+        .slow(),
+    );
+    v.push(step("置頂：選取的項目移到最前面（資料夾在前），選單變成「取消置頂」", |_| {
+        with_app(|a| {
+            pick(a, &["檔案 050.txt", "子資料夾", "檔案 007.txt"]);
+            a.exec("file.pin");
+        });
+    }, |_, a| {
+        expect("最前面", first(a, 4), ["子資料夾", "檔案 007.txt", "檔案 050.txt", "檔案 000.txt"].map(String::from).to_vec())?;
+        expect("置頂的數目", a.tab().pinned, 3)?;
+        expect("選取不變", selected(a).len(), 3)?;
+        expect("選單", a.cmd_menu_item("file.pin").label.as_str(), "取消置頂")
+    }));
+    v.push(step("置頂：反向排序後仍在最前面", |_| exec("view.sort --by=name --desc"), |_, a| {
+        expect("最前面", first(a, 4), ["子資料夾", "檔案 050.txt", "檔案 007.txt", "檔案 119.txt"].map(String::from).to_vec())
+    }));
+    v.push(step("截圖：置頂（清單）", |_| {
+        with_app(|a| {
+            pick(a, &[]);
+            a.tab_mut().focus = 6;
+            a.tab_mut().scroll = 0.0;
+            a.invalidate();
+        });
+    }, |c, _| screenshot(c, "置頂-清單")));
+    v.push(step("截圖：置頂（縮圖）", |_| exec("view.mode medium"), |c, a| {
+        expect("最前面", first(a, 1), vec!["子資料夾".to_string()])?;
+        screenshot(c, "置頂-縮圖")
+    }));
+    v.push(
+        step("置頂：在 zing 裡改名後仍置頂", {
+            let pin_dir = pin_dir.clone();
+            move |_| {
+                exec("view.mode list");
+                exec("view.sort --by=name --asc");
+                with_app(|a| a.submit_op(crate::shell::FileOp::Rename { path: path::join(&pin_dir, "檔案 050.txt"), new_name: "改名.txt".into() }));
+            }
+        }, |_, a| expect("最前面", first(a, 3), ["子資料夾", "改名.txt", "檔案 007.txt"].map(String::from).to_vec()))
+        .slow(),
+    );
+    v.push(
+        step("置頂：其他視窗也看得到", {
+            let pin_dir = pin_dir.clone();
+            move |_| exec(&format!("window.new --path=\"{pin_dir}\""))
+        }, |_, a| expect("另一個視窗", probe_others(a).map(|p| p.pinned), Some(3)))
+        .slow(),
+    );
+    v.push(
+        step("置頂：取消置頂，其他視窗跟著變", |_| {
+            with_app(|a| {
+                pick(a, &["改名.txt", "檔案 007.txt"]);
+                a.exec("file.pin");
+            });
+        }, |_, a| {
+            expect("最前面", first(a, 3), ["子資料夾", "改名.txt", "檔案 000.txt"].map(String::from).to_vec())?;
+            expect("置頂的數目", a.tab().pinned, 1)?;
+            expect("另一個視窗", probe_others(a).map(|p| p.pinned), Some(1))
+        })
+        .slow(),
+    );
+    v.push(step("置頂：關閉其他視窗", |c| close_other_windows(c), |c, _| expect("其他視窗", other_windows(c.hwnd).len(), 0)).slow());
+    fn paste_from(src: &str) {
+        with_app(|a| {
+            let sources = ["檔案 100a.txt", "檔案 100b.txt"].map(|n| path::join(src, n)).to_vec();
+            let dest = a.tab().path.clone();
+            // 與 Ctrl+V 的結果相同的訊息（ShellHost 讀完剪貼簿後送來）
+            a.on_service_msg(crate::services::Msg::Paste { sources, dest, cut: false });
+        });
+    }
+    v.push(
+        step("貼上：完成後選取貼上的檔案並捲到看得見", {
+            let pin_src = pin_src.clone();
+            move |_| {
+                with_app(|a| {
+                    pick(a, &["檔案 000.txt"]);
+                    a.tab_mut().scroll = 0.0;
+                });
+                paste_from(&pin_src);
+            }
+        }, |_, a| {
+            expect("選取", selected(a), ["檔案 100a.txt", "檔案 100b.txt"].map(String::from).to_vec())?;
+            a.layout = a.compute_layout();
+            let (p, list) = (a.active_pane, a.layout.panes[a.active_pane].list);
+            for n in ["檔案 100a.txt", "檔案 100b.txt"] {
+                let i = a.tab().find_view(n).ok_or("不在清單中")?;
+                let r = a.item_rect(p, i).ok_or("沒有位置")?;
+                if r.t < list.t - 0.5 || r.b > list.b + 0.5 {
+                    return Err(format!("看不到「{n}」：{r:?}，清單 {list:?}"));
+                }
+            }
+            Ok(())
+        })
+        .slow(),
+    );
+    v.push(step("截圖：貼上後選取", |_| {}, |c, _| screenshot(c, "貼上後選取")));
+    v.push(
+        step("貼上：作業途中自己改了選取就不換掉", {
+            let pin_src = pin_src.clone();
+            let pin_dir = pin_dir.clone();
+            move |_| {
+                harness_io(|| {
+                    for n in ["檔案 100a.txt", "檔案 100b.txt"] {
+                        let _ = std::fs::remove_file(path::join(&pin_dir, n));
+                    }
+                });
+                paste_from(&pin_src);
+                with_app(|a| pick(a, &["檔案 003.txt"]));
+            }
+        }, |_, a| {
+            if a.jobs.list.iter().any(|j| !j.is_finished()) || a.tab().is_loading() || a.tab().find_view("檔案 100b.txt").is_none() {
+                return Err("還沒完成".into());
+            }
+            expect("選取", selected(a), vec!["檔案 003.txt".to_string()])
+        })
+        .slow(),
+    );
+    v.push(step("置頂：回到測試資料夾", |_| {
+        with_app(|a| {
+            a.jobs_clear();
+            a.exec("nav.back");
+        });
+    }, {
+        let d = d.clone();
+        move |_, a| at(a, &d)
+    }));
     v.push(
         step("Lua：go() 與 on_navigate 事件", |_| exec("smoke_go"), {
             let dir_a = dir_a.clone();

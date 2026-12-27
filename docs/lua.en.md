@@ -671,6 +671,14 @@ Copy the full paths of the selected items
 file.copypath()
 ```
 
+### `file.pin()`
+
+Pin the selected items to the top of the current folder (they stay first whatever the sort order); unpins them when all are already pinned
+
+```lua
+file.pin()
+```
+
 ### `file.sha256()`
 
 Calculate the SHA-256 of the selected files and copy it to the clipboard (for several files, one "hash *name" per line)

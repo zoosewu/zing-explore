@@ -35,6 +35,7 @@ mod offline;
 mod palette;
 mod pastedata;
 mod perf;
+mod pins;
 mod prefspage;
 mod preview;
 mod prevhost;

@@ -20,6 +20,8 @@ use crate::model::NodeKind;
 pub const SCROLLBAR_W: f32 = 10.0;
 /// 釘選的分頁只有圖示
 const PINNED_TAB_W: f32 = 40.0;
+/// 置頂的項目右端圖釘的寬度
+const PIN_W: f32 = 20.0;
 /// 清單每一列左右不屬於項目的空白（點了取消選取、按右鍵是資料夾本身的選單）：選取與游標停住的底色只畫在中間，
 /// 項目填滿清單時也有地方可以點
 pub const ROW_GUTTER_L: f32 = 8.0;
@@ -1136,7 +1138,15 @@ impl App {
             if !self.icons.get(key).is_some_and(|id| g.icon(id, &self.icons, icon_r, opacity)) {
                 g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, icon_r, if dir { c.folder } else { c.text_secondary });
             }
-            let name_r = Rect::new(nl + 36.0, y, nr - 6.0, y + rh);
+            let mut name_r = Rect::new(nl + 36.0, y, nr - 6.0, y + rh);
+            // 置頂的項目（pins.rs）：名稱欄右端的圖釘，與其他項目之間一條分隔線
+            if i < tab.pinned {
+                name_r.r -= PIN_W;
+                g.text(glyph::PIN, Font::GlyphSmall, Rect::new(name_r.r, y, name_r.r + PIN_W, y + rh), secondary);
+                if i + 1 == tab.pinned && tab.pinned < tab.view.len() {
+                    g.hline(row.l, row.r, row.b - 1.0, c.border);
+                }
+            }
             // 「此電腦」：磁碟機顯示「標籤 (C:)」，右側是用量（drives.rs）
             if tab.path.is_empty() {
                 let root = tab.listing.name_string(e);
@@ -1263,6 +1273,12 @@ impl App {
                 if !self.icons.get(key).is_some_and(|id| g.icon(id, &self.icons, boxr, opacity)) {
                     g.text(if dir { glyph::FOLDER } else { glyph::FILE }, Font::Glyph, boxr, if dir { c.folder } else { c.text_secondary });
                 }
+            }
+            // 置頂的項目：右上角的圖釘（墊底色，疊在縮圖上也看得清楚）
+            if i < tab.pinned {
+                let pin = Rect::new(r.r - PIN_W - 4.0, r.t + 4.0, r.r - 4.0, r.t + 4.0 + PIN_W);
+                g.fill_round(pin, radius, c.surface);
+                g.text(glyph::PIN, Font::GlyphSmall, pin, c.text_secondary);
             }
             // 「此電腦」：磁碟機的用量長條在圖示下緣
             if tab.path.is_empty()

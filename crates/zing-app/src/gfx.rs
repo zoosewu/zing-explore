@@ -170,6 +170,7 @@ pub mod glyph {
     pub const DRIVE: &str = "\u{EDA2}";
     pub const PC: &str = "\u{E977}";
     pub const STAR: &str = "\u{E734}";
+    pub const PIN: &str = "\u{E718}";
     pub const FILTER: &str = "\u{E71C}";
     pub const SETTINGS: &str = "\u{E713}";
 }

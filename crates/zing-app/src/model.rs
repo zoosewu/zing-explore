@@ -28,6 +28,9 @@ pub struct Tab {
     pub sorted: Vec<u32>,
     /// 篩選後實際顯示的項目（listing 索引）
     pub view: Vec<u32>,
+    /// 這個資料夾置頂的名稱（pins.rs）；`view` 最前面 `pinned` 個是置頂的項目
+    pins: NameSet,
+    pub pinned: usize,
     /// 依 listing 索引記錄是否選取，篩選時選取狀態不會遺失。
     /// 只經下面的方法修改，才能同步更新 `sel`
     selected: Vec<bool>,
@@ -137,6 +140,8 @@ impl Tab {
             listing: Arc::new(Listing::default()),
             sorted: Vec::new(),
             view: Vec::new(),
+            pins: NameSet::default(),
+            pinned: 0,
             selected: Vec::new(),
             sel: (0, 0),
             touched: 0,
@@ -187,6 +192,7 @@ impl Tab {
         self.background = None;
         self.sorted.clear();
         self.view.clear();
+        self.pinned = 0;
         self.selected.clear();
         self.sel = (0, 0);
         self.touched += 1;
@@ -203,9 +209,27 @@ impl Tab {
         self.offline = None;
     }
 
+    /// 篩選排序好的項目，再把置頂的移到最前面
+    fn fill_view(&mut self, show_hidden: bool) {
+        self.view = filter_order(&self.listing, &self.sorted, &self.pattern, show_hidden);
+        self.pinned = self.pins.bring_to_front(&self.listing, &mut self.view);
+    }
+
+    /// 換掉置頂的名稱；`view` 在下一次 `rebuild_view` 或列舉完成時更新。回傳有沒有改變
+    pub fn set_pins(&mut self, pins: NameSet) -> bool {
+        let changed = self.pins != pins;
+        self.pins = pins;
+        changed
+    }
+
+    /// listing 第 `entry` 個項目是否置頂
+    pub fn is_pinned(&self, entry: usize) -> bool {
+        self.pins.contains_str(&self.listing.name_string(entry))
+    }
+
     pub fn rebuild_view(&mut self, show_hidden: bool) {
         let focused = self.focused_entry();
-        self.view = filter_order(&self.listing, &self.sorted, &self.pattern, show_hidden);
+        self.fill_view(show_hidden);
         self.focus = focused.and_then(|e| self.view.iter().position(|&v| v as usize == e)).unwrap_or(0);
         self.anchor = self.anchor.min(self.view.len().saturating_sub(1));
         self.recount_selection();
@@ -440,7 +464,7 @@ impl Tab {
             self.selected = (0..listing.len()).map(|i| names.contains(listing.name(i))).collect();
             self.listing = listing;
             self.sorted = sorted;
-            self.view = filter_order(&self.listing, &self.sorted, &self.pattern, show_hidden);
+            self.fill_view(show_hidden);
             self.focus = focus_name
                 .and_then(|n| self.view.iter().position(|&v| self.listing.name(v as usize) == n.as_slice()))
                 .unwrap_or(self.focus.min(self.view.len().saturating_sub(1)));
@@ -1568,6 +1592,31 @@ mod load_tests {
         assert_eq!(t.touched(), touched);
         t.toggle(0);
         assert_ne!(t.touched(), touched);
+    }
+
+    #[test]
+    fn pinned_items_lead_the_view_through_filter_sort_and_refresh() {
+        let names = |t: &Tab| t.view.iter().map(|&e| t.listing.name_string(e as usize)).collect::<Vec<_>>();
+        let mut t = tab();
+        assert!(t.set_pins(NameSet::new(&["Z1".into(), "m1".into()])));
+        t.begin_load();
+        done(&mut t, &["a1", "b", "m1", "z1"]);
+        assert_eq!((names(&t), t.pinned), (vec!["m1".into(), "z1".into(), "a1".into(), "b".into()], 2));
+        // 篩選：不符合的置頂項目一樣隱藏
+        t.set_filter("z".into(), true);
+        assert_eq!((names(&t), t.pinned), (vec!["z1".to_string()], 1));
+        t.set_filter(String::new(), true);
+        // 焦點跟著項目
+        t.select_only(2);
+        assert!(t.set_pins(NameSet::new(&["b".into()])));
+        t.rebuild_view(true);
+        assert_eq!((names(&t)[0].as_str(), t.pinned, t.focus), ("b", 1, 1));
+        assert!(!t.set_pins(NameSet::new(&["B".into()])));
+        t.begin_refresh();
+        t.begin_load();
+        done(&mut t, &["a1", "b", "c"]);
+        assert_eq!((names(&t), t.pinned), (vec!["b".into(), "a1".into(), "c".into()], 1));
+        assert_eq!(t.focused_entry().map(|e| t.listing.name_string(e)), Some("a1".to_string()));
     }
 
     #[test]

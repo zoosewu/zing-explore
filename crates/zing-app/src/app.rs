@@ -9,7 +9,7 @@ use zing_core::config::{Config, TreeSide};
 use zing_core::enumerate::drives;
 use zing_core::path;
 use zing_core::sort::{SortKey, SortSpec, sorted_order};
-use zing_core::text::Pattern;
+use zing_core::text::{NameSet, Pattern};
 use zing_core::theme::{Backdrop, Color, Mode, Theme};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Dwm::{DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
@@ -589,6 +589,7 @@ impl App {
             palette_recent: self.palette_recent.clone(),
             recent_folders: self.session.recent_folders.clone(),
             workspaces: self.session.workspaces.clone(),
+            pins: self.session.pins.clone(),
             windows: Vec::new(),
         }
     }
@@ -680,6 +681,7 @@ impl App {
             .collect();
         crate::hub::Inherit { undo: self.undo_stack.clone(), redo: self.redo_stack.clone(), jobs, cut: self.cut.clone(), recent: self.session.recent_folders.clone(),
             workspaces: self.session.workspaces.clone(),
+            pins: self.session.pins.clone(),
         }
     }
 
@@ -690,6 +692,7 @@ impl App {
         self.cut = inherit.cut;
         self.session.recent_folders = inherit.recent;
         self.session.workspaces = inherit.workspaces;
+        self.on_shared_pins(inherit.pins);
         for j in inherit.jobs {
             self.add_job(j);
         }
@@ -765,6 +768,7 @@ impl App {
             Shared::Cut(marks) => self.on_shared_cut(marks),
             Shared::Recent(list) => self.on_shared_recent(list),
             Shared::Workspaces(list) => self.on_shared_workspaces(list),
+            Shared::Pins(pins) => self.on_shared_pins(pins),
             #[cfg(feature = "smoke")]
             Shared::Probe(tx) => {
                 self.layout = self.compute_layout();
@@ -781,6 +785,7 @@ impl App {
                     strip_end,
                     jobs: self.jobs.list.iter().map(|j| j.id).collect(),
                     undo: self.undo_label().map(String::from),
+                    pinned: self.tab().pinned,
                 });
             }
         }
@@ -869,6 +874,7 @@ impl App {
         let notifier = self.notifier.clone();
         let paused = self.vacating.blocks_watch(&self.panes[p].tabs[t].path);
         let tab = &mut self.panes[p].tabs[t];
+        tab.set_pins(NameSet::new(self.session.pins.names(&tab.path)));
         let load = tab.begin_load();
         services::load_dir(&self.pool, &notifier, tab.id, load.generation, tab.path.clone(), tab.spec, load.cancel);
         if load.restart_watch {
@@ -1392,7 +1398,7 @@ impl App {
                     }
                 }
             }
-            Msg::FileOpDone { dirs, error, select, renamed, origin, undo, job } => {
+            Msg::FileOpDone { dirs, error, select, renamed, relocated, origin, undo, job } => {
                 let select = self.op_select(job, select);
                 self.notify_job_done(job);
                 if let Some(e) = error {
@@ -1403,6 +1409,7 @@ impl App {
                 if let Some((old, new)) = &renamed {
                     self.rename_favorites(old, new);
                 }
+                self.relocate_pins(&relocated, &dirs);
                 self.broadcast(crate::hub::Shared::FilesChanged { dirs: dirs.clone() });
                 self.on_dirs_changed(&dirs, select.as_ref());
                 self.compare_after_op(&dirs);
@@ -1773,6 +1780,7 @@ impl App {
                 }
                 self.submit_op(FileOp::NewFile { dir });
             }
+            Cmd::FilePin => self.toggle_pins()?,
             Cmd::FileSha256 => self.copy_sha256()?,
             Cmd::FileUnblock => self.unblock_files()?,
             Cmd::FileProperties => {
