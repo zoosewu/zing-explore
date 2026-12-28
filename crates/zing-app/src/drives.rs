@@ -1,6 +1,6 @@
 //! 「此電腦」的磁碟機：容量與磁碟區標籤（`zing_core::drive`）。每個磁碟機各在一條執行緒查詢（連不上的網路磁碟機
 //! 可能等很久，不擋住其他磁碟機、不佔用工作池），結果經 `Msg::DriveInfo` 送回。清單、縮圖、樹狀列顯示「標籤 (C:)」；
-//! 清單的名稱欄右側畫用量長條與可用空間、大小欄是總容量，縮圖檢視在圖示下緣畫用量長條。
+//! 用量長條與「可用 / 總容量」在清單的名稱欄右側、縮圖檢視的圖示下緣與名稱下方；清單的大小欄是總容量。
 //! 重新命名磁碟機是改標籤（`EditKind::DriveLabel`）：沒有權限時以 UAC 執行 zing 自己（`drive::set_label_arg`，main.rs）。
 
 use std::collections::{HashMap, HashSet};
@@ -55,7 +55,17 @@ pub fn bar_color(space: DriveSpace, normal: Color, error: Color) -> Color {
     if space.used() >= NEARLY_FULL { error } else { normal }
 }
 
+/// 長條旁的容量：「51.4 GB 可用 / 194.2 GB」
+pub fn space_text(space: DriveSpace) -> String {
+    tr!("{free} 可用 / {total}", free = format::size_short(space.free), total = format::size_short(space.total))
+}
+
 impl App {
+    /// 容量的文字最寬是多少（以最寬的數字量）
+    pub fn drive_space_width(&self) -> f32 {
+        self.gfx.measure(tr!("{free} 可用 / {total}", free = "888.8 GB", total = "888.8 GB").as_str(), Font::Text)
+    }
+
     /// 查詢磁碟機的資訊；查詢中的不重複
     pub fn query_drives(&mut self, roots: Vec<String>) {
         for root in roots {
@@ -121,13 +131,17 @@ impl App {
         }
     }
 
-    /// 清單的一列：名稱欄右側（名稱之後 `name_end` 到 `r`）畫用量長條與「X 可用」，放不下時只畫文字或都不畫
+    /// 清單的一列：名稱欄右側（名稱之後 `name_end` 到 `r`）畫用量長條與容量。
+    /// 放不下時先縮短成「X 可用」（總容量在大小欄），再拿掉長條，最後都不畫
     pub fn paint_drive_space(&self, root: &str, name_end: f32, r: f32, t: f32, b: f32, text: Color) {
         let Some(space) = self.drives.space(root) else { return };
         let g = &self.gfx;
-        let label = tr!("{free} 可用", free = format::size_short(space.free));
         // 文字的位置固定（以最寬的數字量），各列的長條才會對齊
-        let slot = g.measure(tr!("{free} 可用", free = "888.8 GB").as_str(), Font::Text);
+        let (mut label, mut slot) = (space_text(space), self.drive_space_width());
+        if r - slot.max(g.measure(&label, Font::Text)) - 10.0 - BAR_W < name_end + 16.0 {
+            label = tr!("{free} 可用", free = format::size_short(space.free));
+            slot = g.measure(tr!("{free} 可用", free = "888.8 GB").as_str(), Font::Text);
+        }
         let text_l = r - slot.max(g.measure(&label, Font::Text));
         if text_l < name_end + 16.0 {
             return;

@@ -14,6 +14,8 @@ const PAD_TOP: f32 = 6.0;
 /// 縮圖與檔名之間、檔名下方
 const GAP: f32 = 4.0;
 const PAD_BOTTOM: f32 = 8.0;
+/// 檔名區左右
+const CAPTION_PAD: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
@@ -35,9 +37,10 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// `width`：清單內容寬度（不含捲軸）；`thumb`：縮圖邊長；`line_h`：一行文字高度
-    pub fn new(width: f32, thumb: f32, line_h: f32) -> Self {
-        let min_w = thumb + PAD_X * 2.0 + SPACING;
+    /// `width`：清單內容寬度（不含捲軸）；`thumb`：縮圖邊長；`line_h`：一行文字高度；
+    /// `text_w`：檔名區至少要放得下的寬度（0：跟著縮圖）
+    pub fn new(width: f32, thumb: f32, line_h: f32, text_w: f32) -> Self {
+        let min_w = (thumb + PAD_X * 2.0).max(text_w + CAPTION_PAD * 2.0) + SPACING;
         let avail = (width - MARGIN * 2.0).max(min_w);
         let cols = ((avail / min_w).floor() as usize).max(1);
         Grid { cols, cell_w: avail / cols as f32, cell_h: PAD_TOP + thumb + GAP + line_h * 2.0 + PAD_BOTTOM + SPACING, thumb, line_h }
@@ -70,7 +73,7 @@ impl Grid {
 
     /// 格子內的檔名區（兩行）
     pub fn caption(&self, c: Cell) -> Cell {
-        Cell { x: c.x + 4.0, y: c.y + PAD_TOP + self.thumb + GAP, w: c.w - 8.0, h: self.line_h * 2.0 }
+        Cell { x: c.x + CAPTION_PAD, y: c.y + PAD_TOP + self.thumb + GAP, w: c.w - CAPTION_PAD * 2.0, h: self.line_h * 2.0 }
     }
 
     /// 內容座標上的項目；格子之間的空白與最後一列之後回傳 None
@@ -103,18 +106,22 @@ mod tests {
 
     #[test]
     fn columns_fill_width() {
-        let g = Grid::new(1000.0, 96.0, 16.0);
+        let g = Grid::new(1000.0, 96.0, 16.0, 0.0);
         // 每格至少 96 + 24 + 10 = 130，(1000 - 16) / 130 = 7 欄，剩餘平均分配
         assert_eq!(g.cols, 7);
         assert!((g.cell_w - 984.0 / 7.0).abs() < 0.01);
         assert_eq!(g.cell_h, 6.0 + 96.0 + 4.0 + 32.0 + 8.0 + 10.0);
         // 太窄時至少一欄
-        assert_eq!(Grid::new(50.0, 256.0, 16.0).cols, 1);
+        assert_eq!(Grid::new(50.0, 256.0, 16.0, 0.0).cols, 1);
+        // 檔名區要求的寬度：縮圖較小時格子跟著變寬
+        let g = Grid::new(1000.0, 64.0, 16.0, 160.0);
+        assert_eq!(g.cols, 5);
+        assert!(g.caption(g.cell(0)).w >= 160.0);
     }
 
     #[test]
     fn cells_and_hit_test() {
-        let g = Grid::new(1000.0, 96.0, 16.0);
+        let g = Grid::new(1000.0, 96.0, 16.0, 0.0);
         let c = g.cell(8); // 第 2 列第 2 欄
         assert_eq!((c.x, c.y), (8.0 + g.cell_w + 5.0, 8.0 + g.cell_h + 5.0));
         assert_eq!(g.index_at(c.x + 1.0, c.y + 1.0, 20), Some(8));
@@ -129,7 +136,7 @@ mod tests {
 
     #[test]
     fn rows_and_visible_range() {
-        let g = Grid::new(1000.0, 96.0, 16.0);
+        let g = Grid::new(1000.0, 96.0, 16.0, 0.0);
         assert_eq!(g.rows(17), 3);
         assert_eq!(g.content_h(17), 3.0 * g.cell_h + 16.0);
         assert_eq!(g.visible(0.0, g.cell_h * 1.5, 100), 0..14);

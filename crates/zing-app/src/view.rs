@@ -243,7 +243,9 @@ impl App {
     /// 縮圖檢視時的格狀版面；清單檢視為 None
     pub fn grid(&self, p: usize, list: Rect) -> Option<Grid> {
         let t = self.panes.get(p)?.tab();
-        (t.mode == ViewMode::Thumbnails).then(|| Grid::new(list.w() - SCROLLBAR_W, t.thumb as f32, self.caption_line_h()))
+        // 「此電腦」：格子放得下磁碟機的容量（drives.rs）
+        let text_w = || if t.path.is_empty() { self.drive_space_width() } else { 0.0 };
+        (t.mode == ViewMode::Thumbnails).then(|| Grid::new(list.w() - SCROLLBAR_W, t.thumb as f32, self.caption_line_h(), text_w()))
     }
 
     /// 縮圖下方一行檔名的高度
@@ -1280,11 +1282,10 @@ impl App {
                 g.fill_round(pin, radius, c.surface);
                 g.text(glyph::PIN, Font::GlyphSmall, pin, c.text_secondary);
             }
-            // 「此電腦」：磁碟機的用量長條在圖示下緣
-            if tab.path.is_empty()
-                && let Some(space) = self.drives.space(&full)
-            {
-                let secondary = if on_selection { c.selection_text } else { c.text_secondary };
+            // 「此電腦」：磁碟機的用量長條在圖示下緣，容量在名稱下方
+            let space = self.drives.space(&full).filter(|_| tab.path.is_empty());
+            let secondary = if on_selection { c.selection_text } else { c.text_secondary };
+            if let Some(space) = space {
                 let fill = crate::drives::bar_color(space, secondary.with_alpha(170), c.error);
                 let w = (boxr.w() * 0.7).max(24.0);
                 let l = boxr.l + (boxr.w() - w) / 2.0;
@@ -1299,7 +1300,17 @@ impl App {
             let col = if on_selection { c.selection_text } else if dimmed { c.text_secondary } else { c.text };
             g.push_clip(capr);
             match self.drives.title(&full).filter(|_| tab.path.is_empty()) {
-                Some(title) => g.text(&title, Font::Caption, capr, col),
+                Some(title) => {
+                    let mut title_r = capr;
+                    if let Some(space) = space {
+                        title_r.b = capr.t + gr.line_h;
+                        g.text(&crate::drives::space_text(space), Font::Caption, Rect::new(capr.l, title_r.b, capr.r, capr.b), secondary);
+                    }
+                    // 名稱只有一行時，太長而換行的部分不能露到容量上
+                    g.push_clip(title_r);
+                    g.text(&title, Font::Caption, title_r, col);
+                    g.pop_clip();
+                }
                 None => g.text_w(tab.listing.name(e), Font::Caption, capr, col),
             }
             g.pop_clip();

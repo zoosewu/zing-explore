@@ -7721,7 +7721,15 @@ function smoke_auto() end
     v.push(step("此電腦：縮圖檢視", |_| exec("view.mode medium"), |_, a| {
         expect("檢視", a.tab().mode, zing_core::folderview::ViewMode::Thumbnails)
     }));
-    v.push(step("截圖：此電腦（縮圖）", |_| {}, |c, _| screenshot(c, "41b-此電腦-縮圖")));
+    v.push(step("此電腦：小縮圖的格子也放得下可用與總容量", |_| exec("view.mode small"), |_, a| {
+        let s = a.drives.space(&system_root()).ok_or("沒有容量")?;
+        a.layout = a.compute_layout();
+        let g = a.grid(a.active_pane, a.layout.panes[a.active_pane].list).ok_or("不是縮圖檢視")?;
+        let (text, room) = (crate::drives::space_text(s), g.caption(g.cell(0)).w);
+        if text.contains(&zing_core::format::size_short(s.total)) && a.gfx.measure(&text, crate::gfx::Font::Text) <= room { Ok(()) } else { Err(format!("{text}：{room}")) }
+    }));
+    v.push(step("截圖：此電腦（小縮圖）", |_| {}, |c, _| screenshot(c, "41c-此電腦-小縮圖")));
+    v.push(step("截圖：此電腦（縮圖）", |_| exec("view.mode medium"), |c, _| screenshot(c, "41b-此電腦-縮圖")));
     v.push(step("此電腦：回到清單檢視", |_| exec("view.mode list"), |_, a| {
         expect("檢視", a.tab().mode, zing_core::folderview::ViewMode::List)
     }));

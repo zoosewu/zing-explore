@@ -186,8 +186,9 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   （`PaneLayout::offline`）。冒煙測試以 `offline::TEST_NETWORK`／`TEST_DOWN` 模擬。
 - 「此電腦」的磁碟機（`drives.rs`，容量、種類、標籤在 `zing_core::drive`）：「此電腦」列舉完成時、樹狀列的磁碟機在第一幀之後，
   每個磁碟機各一條執行緒查詢（連不上的網路磁碟機會等很久，不擋住其他磁碟機、不佔用工作池），經 `Msg::DriveInfo` 送回。
-  清單、縮圖、樹狀列顯示「標籤 (C:)」（沒有標籤時是種類）；清單的名稱欄右側是用量長條與可用空間、大小欄是總容量，
-  縮圖檢視在圖示下緣。長條與佔比欄共用 `view::paint_meter`。重新命名磁碟機是改標籤（`EditKind::DriveLabel`，網路磁碟機、
+  清單、縮圖、樹狀列顯示「標籤 (C:)」（沒有標籤時是種類）；用量長條旁是「可用 / 總容量」（`drives::space_text`；
+  放不下時清單縮短成可用空間，縮圖檢視的格子跟著變寬）：清單在名稱欄右側（大小欄另有總容量），
+  縮圖檢視在圖示下緣與名稱下方。長條與佔比欄共用 `view::paint_meter`。重新命名磁碟機是改標籤（`EditKind::DriveLabel`，網路磁碟機、
   光碟不能改，原因在 `App::drive_label_for_edit`）：沒有權限時以 UAC 執行 zing 自己（`--set-volume-label=`，main.rs 一開始就處理、
   改完即結束）；冒煙測試以 `drives::TEST_SET_LABEL` 記下、不真的改。
 - 分頁：移動一律經 `App::move_tab`（拖曳、`tab.moveleft`／`moveright`；移到別的窗格時移走唯一分頁的窗格關閉），

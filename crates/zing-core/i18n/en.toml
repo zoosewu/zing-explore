@@ -1185,6 +1185,7 @@
 "正在連線…先顯示 {time} 看到的內容" = "Connecting… showing what was here at {time}"
 "無法連線，顯示的是 {time} 看到的內容" = "Can’t connect. Showing what was here at {time}"
 "{free} 可用" = "{free} free"
+"{free} 可用 / {total}" = "{free} free / {total}"
 "本機磁碟" = "Local Disk"
 "卸除式磁碟" = "Removable Disk"
 "網路磁碟機" = "Network Drive"
