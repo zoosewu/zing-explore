@@ -244,6 +244,8 @@ fn scroll_test(app: &mut App, frames: u32) {
 fn theme_test(app: &mut App) {
     let other = app.theme.toggled();
     let original = app.theme.clone();
+    // 與捲動相同：等交換鏈的時間（等垂直同步，60 Hz 是 16.7 ms 的倍數）不算在內
+    app.gfx.wait_frame();
     let t = Instant::now();
     app.apply_theme(other);
     app.render();
