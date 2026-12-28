@@ -160,6 +160,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   新增會移走項目的作業時同步更新 `vacated`。
 - 分頁開著的資料夾被刪除或改名（資料夾監看看不到自己被刪除）：上層的子資料夾變更（樹狀列監看）、檔案作業完成時，
   在背景確認它下面的分頁（`Vacating::check_under` → `services::check_gone`）；重新整理時找不到也一樣（`Msg::ListingError` 的 `gone`）。
+  還在不在一律用 `archive::folder_exists`（壓縮檔是檔案，`is_dir` 會誤判）。
   不在了就移到仍存在的上層（`App::on_folder_gone`）。只限列舉成功過的路徑（`Tab::shown`），輸入錯的路徑照樣顯示錯誤。
 - 壓縮檔當資料夾瀏覽（`zing_core::archive`、zing-app 的 `archive.rs`）：路徑寫成 `D:\下載\專案.zip\src`（與檔案總管相同，
   Shell 也認得），清單一律經 `archive::list_folder`（zip 讀中央目錄、快取最近一個；7z、rar、tar… 經 Shell 的命名空間）。

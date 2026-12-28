@@ -33,6 +33,13 @@ pub fn list_folder(path: &str, dirs_only: bool, cancel: &AtomicBool, progress: i
     enumerate(path, dirs_only, cancel, progress)
 }
 
+/// 分頁開著的資料夾還在不在。壓縮檔（與裡面的資料夾）看壓縮檔本身：它是檔案，不能只用 `is_dir`
+pub fn folder_exists(path: &str) -> bool {
+    zing_core::guard::io("確認資料夾是否還在");
+    let on_disk = |p: &str| std::path::PathBuf::from(zing_core::path::long_form(p));
+    on_disk(path).is_dir() || splits(path).any(|(arc, _)| on_disk(arc).is_file())
+}
+
 /// 最近讀過的 zip 目錄（在壓縮檔裡換資料夾不必重讀）：以路徑、大小、修改時間判斷是否過時
 static ZIP_CACHE: Mutex<Option<CachedZip>> = Mutex::new(None);
 
@@ -128,6 +135,18 @@ fn is_archive_itself(p: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_archive_still_exists() {
+        let dir = zing_core::testdir::dir().join(format!("zing-archive-exists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let arc = dir.join("a.zip");
+        std::fs::write(&arc, "x").unwrap();
+        let p = |s: &str| dir.join(s).to_string_lossy().into_owned();
+        let found = [p(""), p("a.zip"), p(r"a.zip\sub"), p("b.zip"), p(r"b.zip\sub"), p("c")].map(|x| folder_exists(x.trim_end_matches('\\')));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, [true, true, true, false, false, false]);
+    }
 
     #[test]
     fn only_changes_inside_an_archive_are_refused() {

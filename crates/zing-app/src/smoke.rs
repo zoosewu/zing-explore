@@ -4901,6 +4901,34 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     );
     v.push(
         step(
+            "壓縮檔：解壓縮到壓縮檔旁邊後仍留在壓縮檔裡",
+            {
+                let (arc_7z, d) = (arc_7z.clone(), d.clone());
+                move |_| {
+                    with_app(|a| {
+                        a.submit_op(crate::shell::FileOp::Transfer { sources: vec![path::join(&arc_7z, "readme.txt")], dest: d.clone(), mov: false })
+                    });
+                }
+            },
+            {
+                let (arc_7z, made) = (arc_7z.clone(), path::join(&d, "readme.txt"));
+                // 作業完成後在背景確認分頁的資料夾還在，等它做完（沒有結果可以看）
+                let done_at = std::cell::Cell::new(None);
+                move |_, a| {
+                    if a.jobs.list.iter().any(|j| !j.is_finished()) || !harness_io(|| std::path::Path::new(&made).is_file()) {
+                        return Err("還沒完成".into());
+                    }
+                    let at_time = done_at.get().unwrap_or_else(std::time::Instant::now);
+                    done_at.set(Some(at_time));
+                    at(a, &arc_7z)?;
+                    if at_time.elapsed().as_millis() < 500 { Err("等待確認".into()) } else { Ok(()) }
+                }
+            },
+        )
+        .slow(),
+    );
+    v.push(
+        step(
             "壓縮檔：從 zip 複製出來",
             {
                 let (arc_zip, arc_out) = (arc_zip.clone(), arc_out.clone());
@@ -4947,7 +4975,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     }).slow());
     v.push(step("壓縮檔：回到測試資料夾（清除這幾步建的檔案）", {
         let d = d.clone();
-        let made = [arc_src.clone(), arc_out.clone(), path::join(&d, "arc-test.zip"), arc_7z.clone()];
+        let made = [arc_src.clone(), arc_out.clone(), path::join(&d, "arc-test.zip"), arc_7z.clone(), path::join(&d, "readme.txt")];
         move |_| {
             harness_io(|| {
                 for p in &made {

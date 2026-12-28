@@ -352,7 +352,7 @@ pub fn check_gone(pool: &Pool, n: &Notifier, path: String) {
     let n = n.clone();
     pool.spawn(move || {
         zing_core::guard::io("確認資料夾是否還在");
-        if !std::path::Path::new(&path).is_dir() {
+        if !crate::archive::folder_exists(&path) {
             let existing = nearest_existing(&path);
             n.send(Msg::FolderGone { path, existing });
         }
@@ -364,7 +364,7 @@ fn nearest_existing(path: &str) -> String {
     zing_core::guard::io("找出仍存在的上層資料夾");
     let mut p = path.to_string();
     while let Some(up) = zing_core::path::parent(&p) {
-        if up.is_empty() || std::path::Path::new(&up).is_dir() {
+        if up.is_empty() || crate::archive::folder_exists(&up) {
             return up;
         }
         p = up;
