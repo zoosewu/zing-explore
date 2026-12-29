@@ -16,7 +16,7 @@
 //! - 其他設定（工具列按鈕、縮圖產生器、快速鍵…）以列出的命令開啟對應的編輯器。
 //! - 最後一頁「關於」（zoo-release 的 docs/UI.md）：名稱、版本與「檢查更新」、一句話介紹、更新的狀態與它的按鈕
 //!   （update.rs 的 `about_status`）、自動檢查更新、連結（版本說明・原始碼・回報問題・授權）、作者的其他專案
-//!   （about.rs，進入這一頁時讀取，讀不到就不顯示；兩個一列，卡片是正方形的封面、名稱、會換行的介紹、可執行的平台，
+//!   （about.rs，進入這一頁時先顯示上次的資料、過期才在背景更新，都沒有就不顯示；兩個一列，卡片是正方形的封面、名稱、會換行的介紹、可執行的平台，
 //!   卡片的高度依介紹的行數（`App::sync_project_rows`）；副標題右側「查看全部」開啟作品集）。
 //!   一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分。
 
@@ -930,8 +930,8 @@ impl App {
                             g.fill_round(card, radius, c.hover);
                         }
                         g.fill_round(cover, radius, c.surface);
-                        if let Some(px) = &proj.cover {
-                            g.keyed_image(&format!("about-cover:{}", proj.id), px, cover, 1.0);
+                        if let (Some(url), Some(px)) = (&proj.cover_url, &proj.cover) {
+                            g.keyed_image(&format!("about-cover:{url}"), px, cover, 1.0);
                         }
                         g.stroke_round(cover, radius, c.border, 1.0);
                         let (name, w, plat_h) = self.project_text(card, cover);

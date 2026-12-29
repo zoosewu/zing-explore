@@ -7812,11 +7812,11 @@ function smoke_auto() end
         |_| {
             *crate::update::TEST_LATEST.lock().unwrap() = Some("99.1.0".into());
             let project = |id: &str, name: &str, tagline: &str| crate::about::Project {
-                id: id.into(),
                 name: name.into(),
                 tagline: tagline.into(),
                 platforms: vec!["Windows".into(), "macOS".into()],
                 url: format!("https://github.com/zoosewu/{id}"),
+                cover_url: None,
                 cover: None,
             };
             *crate::about::TEST_PROJECTS.lock().unwrap() = Some(vec![

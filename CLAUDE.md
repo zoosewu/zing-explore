@@ -263,7 +263,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   最後一列是服務狀態 `App::index_note`），
   「關於」頁（最後一頁，依 zoo-release 的 docs/UI.md）：`Kind::About` 展開成名稱與版本（「檢查更新」）、介紹、更新的狀態
   （`App::about_status`，文字與按鈕）三列，`Kind::AboutLinks` 是連結，`Kind::OtherProjects` 是作者的其他專案（about.rs，
-  進入這一頁時讀 apex-code 的專案清單，讀不到時沿用過期的快取、都沒有就不顯示；卡片是正方形封面、名稱、換行的介紹、
+  進入這一頁時先顯示上次的快取（不管多舊），超過一天才在背景更新 apex-code 的專案清單、失敗維持原樣，都沒有就不顯示；
+  自動檢查更新成功後也順便更新快取（`about::prefetch`）；封面是 API 的 `thumbnail`、檔名是完整網址的雜湊；卡片是正方形封面、名稱、換行的介紹、
   可執行的平台，高度依介紹的行數（`App::sync_project_rows`，每次繪製前）；副標題右側「查看全部」開啟作品集；連網測試 `cargo test -p zing-app other_projects_live -- --ignored --nocapture`）；一列中有多個按鈕或連結時以 `Hit::SettingsPart` 區分；
   命令 `index.status`、`update.check` 開啟設定並捲到那一列（`open_settings_on`），不只在狀態列顯示。項目定義在
   `zing_core::prefs::PREFS`，新增設定時同步加上 `Config::pref_value`／
@@ -429,7 +430,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
     `offline\`（網路位置上次看到的資料夾內容，最多 200 個，見 `offline.rs`）、
     `slow-menu-extensions.tsv`（讓右鍵選單變慢的第三方擴充功能，7 天後失效重新量，見 `shellext.rs`）、
     `update.json`（上次成功檢查的時間、當時的最新版、略過的 主.次，`zoo_update::UpdateState`，見 `update.rs`）、
-    `projects\`（「關於」頁的作者的其他專案與封面，一天內沿用，見 `about.rs`）、
+    `projects\`（「關於」頁的作者的其他專案的原始 JSON 與封面，先顯示、超過一天才在背景更新，見 `about.rs`）、
     `update\`（下載中的更新，安裝完成或失敗後刪除）。
   - 索引服務：執行檔安裝時複製到 `%ProgramFiles%\zing-explore\zing-index.exe`（以 LocalSystem 執行的程式不能放在一般使用者
     可修改的位置）；快照（`<磁碟區序號>.zidx`）與 `index.log` 放在服務帳號的 `%LOCALAPPDATA%`，即
@@ -449,7 +450,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   （`theme::selection_colors`，所有內建主題同一條規則）；實心的只留給開關、主要按鈕這類控制項。
 - 自用為主，但會開源。
 
-## 發布、更新與授權（zoo-release: v1）
+## 發布、更新與授權（zoo-release: v2）
 
 發布流程、更新機制、相關 UI 與授權依 https://github.com/zoosewu/zoo-release 的規範：
 - commit 使用慣例式提交；推 tag `vX.Y.Z` 發布（docs/RELEASE.md）

@@ -4,6 +4,7 @@
 //!   第一個視窗在第一幀之後讀紀錄（`%LOCALAPPDATA%\zing-explore\update.json`，`zoo_update::UpdateState`）並清掉上次
 //!   更新留下的檔案；啟動 1 分鐘後、之後每小時看一次，距上次成功檢查滿 24 小時才連線（`TIMER_UPDATE`）。
 //!   設定 `update.check`（「關於」頁的「自動檢查更新」）關閉時只有手動檢查。自動檢查失敗不顯示，下次再試。
+//!   自動檢查成功後順便更新「關於」頁的作者的其他專案（`about::prefetch`）。
 //! - 提示：主版或次版較新、沒有略過時，主畫面上方（命令列下方）顯示橫幅（`update_banner`）：版本說明、略過此版本
 //!   （記下 主.次）、更新、✕（這次執行不再顯示）；下載中、已下載、失敗也顯示在橫幅。修補版只顯示在「關於」頁。
 //!   鍵盤：命令列按 Tab（沒有命令列時 F10）進入橫幅，←→ 移動、Enter 執行、Esc 離開（`banner_key`）。
@@ -372,7 +373,11 @@ impl App {
         let n = self.notifier.clone();
         std::thread::spawn(move || {
             let (state, error) = check();
+            let online = error.is_none();
             n.send(Msg::UpdateChecked { state: Box::new(state), error, manual: false });
+            if online {
+                crate::about::prefetch();
+            }
         });
     }
 

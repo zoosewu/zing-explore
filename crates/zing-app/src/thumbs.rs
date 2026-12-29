@@ -763,7 +763,7 @@ fn fix_alpha(bgra: &mut [u8]) {
 }
 
 /// 64 位元 FNV-1a
-fn fnv(parts: &[&[u8]]) -> u64 {
+pub(crate) fn fnv(parts: &[&[u8]]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for &b in *part {
