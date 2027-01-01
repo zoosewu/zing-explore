@@ -41,6 +41,8 @@ style = "compact"
 hide_slow = true
 # Slow extensions to keep on the first level anyway (CLSIDs; switch them one by one on the "Right-click menu" settings page)
 allow_slow = []
+# Script commands to put on the first level of the right-click menu (function names; switch them one by one on the "Right-click menu" settings page)
+scripts = []
 
 [folder_sizes]
 # With the NTFS index service (command palette: Enable NTFS index service), sizes always come instantly from the index and this setting has no effect.

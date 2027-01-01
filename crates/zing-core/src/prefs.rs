@@ -19,6 +19,8 @@ pub enum Kind {
     Action(&'static str),
     /// 緩慢的右鍵選單擴充功能的表格（每個可單獨切換；值是照樣顯示的 CLSID，以逗號分隔）
     SlowList,
+    /// 腳本命令的表格（每個可單獨切換是否放進右鍵選單；值是函式名稱，以逗號分隔）
+    ScriptList,
     /// 分頁的清單（值以 `|` 分隔，路徑不會含 `|`）：點一下改成目前開著的分頁
     Tabs,
     /// 不是設定值：是否為預設的檔案總管（登錄中的狀態，見 zing-app 的 defaultapp.rs）
@@ -163,6 +165,14 @@ pub const PREFS: &[Pref] = &[
         hint: tr_key!("開啟的項目照樣放在第一層；7 天後重新量"),
         kind: Kind::SlowList,
     },
+    Pref {
+        key: "context_menu.scripts",
+        group: GENERAL,
+        section: tr_key!("右鍵選單"),
+        label: tr_key!("右鍵選單中的腳本"),
+        hint: tr_key!("開啟的腳本放在清單右鍵選單的第一層"),
+        kind: Kind::ScriptList,
+    },
     Pref { key: "", group: GENERAL, section: tr_key!("快速鍵"), label: tr_key!("編輯快速鍵…"), hint: "", kind: Kind::Action("keys.edit") },
     Pref {
         key: "terminal.shell",
@@ -194,7 +204,7 @@ pub const PREFS: &[Pref] = &[
         group: SYSTEM,
         section: tr_key!("檔案總管整合"),
         label: tr_key!("設為預設的檔案總管"),
-        hint: tr_key!("資料夾、磁碟機與 Win+E 改用 zing 開啟；關閉即還原"),
+        hint: tr_key!("資料夾、磁碟機、zip 與 Win+E 改用 zing 開啟；關閉即還原"),
         kind: Kind::DefaultApp,
     },
     Pref {
@@ -327,6 +337,7 @@ impl Config {
             "context_menu.style" => menu_style_code(self.context_menu.style).into(),
             "context_menu.hide_slow" => self.context_menu.hide_slow.to_string(),
             "context_menu.allow_slow" => self.context_menu.allow_slow.join(","),
+            "context_menu.scripts" => self.context_menu.scripts.join(","),
             "update.check" => self.update.check.to_string(),
             "list.typing" => typing_code(self.list.typing).into(),
             "list.view" => code_of(DEFAULT_VIEWS, &self.list.view).into(),
@@ -361,6 +372,9 @@ impl Config {
                 self.context_menu.allow_slow =
                     value.split(',').map(|c| c.trim().to_ascii_lowercase()).filter(|c| !c.is_empty()).collect()
             }
+            "context_menu.scripts" => {
+                self.context_menu.scripts = value.split(',').map(str::trim).filter(|c| !c.is_empty()).map(String::from).collect()
+            }
             "update.check" => self.update.check = value.parse().map_err(|_| bad())?,
             "list.typing" => self.list.typing = toml_enum(value).ok_or_else(bad)?,
             "list.view" => self.list.view = toml_enum::<DefaultView>(value).ok_or_else(bad)?,
@@ -391,7 +405,7 @@ fn toml_enum<T: serde::de::DeserializeOwned>(value: &str) -> Option<T> {
 pub fn toml_literal(pref: &Pref, value: &str) -> String {
     match pref.kind {
         Kind::Bool => value.to_string(),
-        Kind::SlowList => toml::Value::Array(
+        Kind::SlowList | Kind::ScriptList => toml::Value::Array(
             value.split(',').filter(|c| !c.is_empty()).map(|c| toml::Value::String(c.to_string())).collect(),
         )
         .to_string(),
@@ -580,6 +594,7 @@ mod tests {
                     Kind::Bool => "true",
                     Kind::Theme => "fluent-dark",
                     Kind::SlowList => "{a},{b}",
+                    Kind::ScriptList => "extract_to,sortPhotos",
                     Kind::Tabs => "C:\\Users|D:\\a,b",
                     _ => "C:\\Users",
                 };

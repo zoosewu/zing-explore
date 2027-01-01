@@ -125,6 +125,15 @@ impl App {
                 out.extend(extras.iter().map(extra));
             }
         }
+        // 使用者放進來的腳本（設定「右鍵選單中的腳本」）：依設定的順序，腳本已經不在的略過
+        let scripts: Vec<MenuItem> = (self.config.context_menu.scripts.iter())
+            .filter_map(|n| self.scripts.commands.iter().find(|(c, _)| c == n))
+            .map(|(name, title)| self.script_menu_item(name, title))
+            .collect();
+        if !scripts.is_empty() {
+            out.push(MenuItem::separator());
+            out.extend(scripts);
+        }
         self.finish_compact_menu(out, items, folder, self.cmd_menu_item("file.properties"))
     }
 

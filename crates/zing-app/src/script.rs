@@ -984,6 +984,7 @@ impl crate::app::App {
         let (n, errors) = (l.commands.len(), l.errors.len());
         let first = l.errors.first().cloned();
         self.scripts.on_loaded(l);
+        self.sync_script_rows();
         match first {
             Some(e) => self.set_status(tr!("Lua 腳本有 {errors} 個錯誤：{first}", errors, first = e.lines().next().unwrap_or("")), true),
             None if n > 0 => self.set_status(tr!("已載入 {n} 個 Lua 命令", n), false),

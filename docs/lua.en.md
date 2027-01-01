@@ -13,6 +13,7 @@ Scripts can use the complete Lua 5.4 standard library (including `io` and `os`).
 Global functions are commands: they appear in the command palette (the title comes from the `---` comment above the function) and can be bound to keys or buttons in the config file (`cmd = "function_name"`).
 `local` functions are helpers only and do not become commands. Function names must be ASCII; titles can be in any language.
 `---@label` is the name shown on the button when the command is added to the command bar (the title is used when it is missing); when you change the script, the button follows.
+"Scripts in the right-click menu" in Settings puts commands on the list's right-click menu (same name; `sel()` is the items you right-clicked).
 Scripts are reloaded automatically when saved; you can also use "⋯" → "Scripts" → "Reload Lua scripts".
 
 ```lua

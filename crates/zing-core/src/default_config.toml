@@ -41,6 +41,8 @@ style = "compact"
 hide_slow = true
 # 緩慢但照樣放在第一層的擴充功能（CLSID；設定頁「右鍵選單」可逐一切換）
 allow_slow = []
+# 放進右鍵選單第一層的腳本命令（函式名稱；設定頁「右鍵選單」可逐一切換）
+scripts = []
 
 [folder_sizes]
 # 有 NTFS 索引服務（命令面板：啟用 NTFS 索引服務）時，大小一律由索引立即提供，不受這個設定影響。

@@ -90,7 +90,7 @@ impl App {
             // 還不知道是否已安裝時不能切換（與設定相同）
             Kind::IndexSizes => Some((self.index_features.is_some_and(|f| f.sizes), self.index_features.is_some())),
             Kind::IndexSearch => Some((self.index_features.is_some_and(|f| f.search), self.index_features.is_some())),
-            Kind::Choice(_) | Kind::Theme | Kind::Text | Kind::Tabs | Kind::SlowList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => None,
+            Kind::Choice(_) | Kind::Theme | Kind::Text | Kind::Tabs | Kind::SlowList | Kind::ScriptList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => None,
         }
     }
 
@@ -231,7 +231,7 @@ impl App {
                     *slot = Some(!on);
                 }
             }
-            Kind::Text | Kind::Tabs | Kind::SlowList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
+            Kind::Text | Kind::Tabs | Kind::SlowList | Kind::ScriptList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
         }
     }
 
@@ -319,7 +319,7 @@ impl App {
                     let label = if on { tr!("開") } else { tr!("關") };
                     g.text(label, Font::Text, Rect::new(right + 8.0, first.t, control.r, first.b), c.text_secondary);
                 }
-                Kind::Text | Kind::Tabs | Kind::SlowList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
+                Kind::Text | Kind::Tabs | Kind::SlowList | Kind::ScriptList | Kind::Action(_) | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
             }
         }
         let n = items().len();

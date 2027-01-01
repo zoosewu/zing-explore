@@ -244,11 +244,13 @@ pub struct ContextMenuConfig {
     pub hide_slow: bool,
     /// 緩慢但照樣放進第一層的擴充功能（CLSID，小寫）；`hide_slow` 為 false 時不起作用
     pub allow_slow: Vec<String>,
+    /// 放進清單右鍵選單第一層的腳本命令（函式名稱）
+    pub scripts: Vec<String>,
 }
 
 impl Default for ContextMenuConfig {
     fn default() -> Self {
-        ContextMenuConfig { style: MenuStyle::default(), hide_slow: true, allow_slow: Vec::new() }
+        ContextMenuConfig { style: MenuStyle::default(), hide_slow: true, allow_slow: Vec::new(), scripts: Vec::new() }
     }
 }
 

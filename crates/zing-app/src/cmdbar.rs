@@ -230,6 +230,18 @@ impl App {
         }
     }
 
+    /// 腳本命令的選單項目（「⋯」、右鍵選單）：名稱是短名稱（---@label），游標停住時提示標題
+    pub fn script_menu_item(&self, name: &str, title: &str) -> MenuItem {
+        let label = core::label_for(name).into_owned();
+        MenuItem {
+            key: self.key_text(name),
+            cmd: Some(name.to_string()),
+            icon: core::glyph("script"),
+            tip: (title != label).then(|| title.to_string()),
+            ..MenuItem::new(label, Action::Exec(name.to_string()))
+        }
+    }
+
     /// 點命令列的第 `i` 個項目
     pub fn cmdbar_click(&mut self, i: usize, r: Rect) {
         let Some(it) = self.config.cmdbar.get(i).cloned() else { return };
@@ -254,17 +266,7 @@ impl App {
                 if !self.scripts.commands.is_empty() {
                     scripts.push(MenuItem::separator());
                 }
-                // 名稱是短名稱（---@label），游標停住時提示標題
-                scripts.extend(self.scripts.commands.iter().map(|(name, title)| {
-                    let label = core::label_for(name).into_owned();
-                    MenuItem {
-                        key: self.key_text(name),
-                        cmd: Some(name.clone()),
-                        icon: core::glyph("script"),
-                        tip: (*title != label).then(|| title.clone()),
-                        ..MenuItem::new(label, Action::Exec(name.clone()))
-                    }
-                }));
+                scripts.extend(self.scripts.commands.iter().map(|(name, title)| self.script_menu_item(name, title)));
                 let mut more = self.menu_entries(core::MORE_MENU);
                 let at = more.iter().position(|m| m.separator).unwrap_or(more.len());
                 more.insert(at, MenuItem { sub: scripts, ..MenuItem::new(tr!("腳本"), Action::None) });

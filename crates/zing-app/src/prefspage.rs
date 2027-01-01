@@ -54,6 +54,8 @@ pub struct SettingsPage {
     pub user_themes: Vec<String>,
     /// 緩慢的右鍵選單擴充功能（進入有表格的分類時在背景讀取）
     pub slow: Vec<SlowExt>,
+    /// 已載入的腳本命令：（函式名稱, 顯示名稱）
+    pub scripts: Vec<(String, String)>,
     /// 作者的其他專案（進入「關於」時讀取，about.rs）
     pub projects: Vec<crate::about::Project>,
     /// 其他專案每一組佔幾列（依介紹換行後的高度，`App::sync_project_rows`；還沒量時是 `PROJECT_LINES`）
@@ -77,6 +79,9 @@ pub enum Row {
     SlowHead(usize),
     Slow(usize, usize),
     SlowEmpty(usize),
+    /// 右鍵選單中的腳本（`Kind::ScriptList` 的欄位）：第 k 個腳本命令、沒有腳本
+    Script(usize, usize),
+    ScriptEmpty(usize),
     /// 「關於」（`Kind::About` 的欄位）：名稱與版本（「檢查更新」）、一句話介紹、更新的狀態（文字與按鈕）
     AboutTitle(usize),
     AboutTagline(usize),
@@ -153,6 +158,13 @@ impl SettingsPage {
             if p.kind == Kind::IndexSearch {
                 out.push(Row::Status(i));
             }
+            if p.kind == Kind::ScriptList {
+                if self.scripts.is_empty() {
+                    out.push(Row::ScriptEmpty(i));
+                } else {
+                    out.extend((0..self.scripts.len()).map(|k| Row::Script(i, k)));
+                }
+            }
             if p.kind == Kind::SlowList {
                 if self.slow.is_empty() {
                     out.push(Row::SlowEmpty(i));
@@ -221,6 +233,15 @@ impl App {
         }
     }
 
+    /// 設定頁的腳本表格：切換分頁、腳本（重新）載入時更新
+    pub fn sync_script_rows(&mut self) {
+        let scripts = (self.scripts.commands.iter()).map(|(n, _)| (n.clone(), zing_core::cmdbar::label_for(n).into_owned())).collect();
+        if let Some(page) = self.settings_page_mut() {
+            page.scripts = scripts;
+            self.invalidate();
+        }
+    }
+
     /// 切換到第 `tab` 個分頁；鍵盤焦點留在分頁列（←→ 繼續切換）
     pub fn settings_tab(&mut self, tab: usize) {
         self.end_pref_edit();
@@ -239,6 +260,7 @@ impl App {
             let (n, persist) = (self.notifier.clone(), !self.isolated);
             self.pool.spawn(move || n.send(Msg::SlowMenuExts(crate::shellext::slow_list(persist))));
         }
+        self.sync_script_rows();
         if PREFS.iter().any(|p| Some(p.group) == group && p.kind == Kind::OtherProjects) {
             self.load_other_projects();
         }
@@ -456,6 +478,7 @@ impl App {
                         return Hit::SettingsRow(k);
                     }
                     Some(Row::Slow(..)) if self.slow_table_enabled() => return Hit::SettingsRow(k),
+                    Some(Row::Script(..)) => return Hit::SettingsRow(k),
                     // 其他專案：卡片的任何一列都算第一列（鍵盤目標也在第一列）
                     Some(&Row::Project(i, g, n)) => {
                         let (rr, _) = self.settings_row_rects(pl.list, k - n, page.scroll);
@@ -497,7 +520,7 @@ impl App {
         }
         let (rr, value) = self.settings_row_rects(self.settings_layout(panel).list, k, page.scroll);
         let (font, max_r) = match p.kind {
-            Kind::SlowList => (Font::Bold, rr.r),
+            Kind::SlowList | Kind::ScriptList => (Font::Bold, rr.r),
             Kind::Action(_) => (Font::Text, rr.r - 24.0),
             _ => (Font::Text, value.l - 6.0),
         };
@@ -519,6 +542,7 @@ impl App {
                     }
                     Some(Row::Field(_)) => vec![(Hit::SettingsRow(k), rr)],
                     Some(Row::Slow(..)) if self.slow_table_enabled() => vec![(Hit::SettingsRow(k), rr)],
+                    Some(Row::Script(..)) => vec![(Hit::SettingsRow(k), rr)],
                     // 「檢查更新」停用時沒有目標
                     Some(Row::AboutTitle(_)) if !self.can_check_update() => Vec::new(),
                     // 其他專案：每張卡片是一個目標（在第一列）
@@ -571,7 +595,7 @@ impl App {
                         Kind::DefaultApp => self.toggle_default_app(),
                         Kind::IndexSizes => self.toggle_index_feature(false),
                         Kind::IndexSearch => self.toggle_index_feature(true),
-                        Kind::SlowList | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
+                        Kind::SlowList | Kind::ScriptList | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
                     },
                     Some(Row::Slow(i, e)) if self.slow_table_enabled() => {
                         let Some(clsid) = page.slow.get(e).map(|e| e.clsid.clone()) else { return };
@@ -583,6 +607,17 @@ impl App {
                             None => allow.push(clsid),
                         }
                         self.set_pref(i, allow.join(","));
+                    }
+                    Some(Row::Script(i, e)) => {
+                        let Some((name, _)) = page.scripts.get(e).cloned() else { return };
+                        let mut on = self.config.context_menu.scripts.clone();
+                        match on.iter().position(|s| *s == name) {
+                            Some(k) => {
+                                on.remove(k);
+                            }
+                            None => on.push(name),
+                        }
+                        self.set_pref(i, on.join(","));
                     }
                     _ => {}
                 }
@@ -794,8 +829,8 @@ impl App {
                     if let Some((_, r)) = info {
                         self.paint_info(r, crate::info::InfoAt::Settings(k));
                     }
-                    if p.kind == Kind::SlowList {
-                        let color = if slow_on { c.text } else { c.text_secondary };
+                    if matches!(p.kind, Kind::SlowList | Kind::ScriptList) {
+                        let color = if slow_on || p.kind == Kind::ScriptList { c.text } else { c.text_secondary };
                         g.text(&p.title(), Font::Bold, Rect::new(rr.l + 8.0, rr.t + 2.0, rr.r, rr.b), color);
                         continue;
                     }
@@ -847,7 +882,7 @@ impl App {
                             g.text(label, Font::Text, Rect::new(right + 8.0, rr.t, vr.r, rr.b), c.text_secondary);
                         }
                         Kind::Action(_) => g.text("›", Font::Text, Rect::new(rr.r - 18.0, rr.t, rr.r, rr.b), c.text_secondary),
-                        Kind::SlowList | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
+                        Kind::SlowList | Kind::ScriptList | Kind::About | Kind::AboutLinks | Kind::OtherProjects => {}
                     }
                 }
                 Row::SlowHead(_) => {
@@ -870,6 +905,17 @@ impl App {
                     g.text(&format!("{} ms", ext.ms), Font::Small, Rect::new(cols[2], rr.t, cols[3] - 4.0, rr.b), c.text_secondary);
                     let on = !slow_on || self.config.context_menu.allow_slow.contains(&ext.clsid);
                     self.paint_switch(rr, cols[3], on, slow_on);
+                }
+                Row::Script(_, e) => {
+                    let Some((name, label)) = page.scripts.get(e) else { continue };
+                    if hover {
+                        g.fill_round(rr, radius, c.hover);
+                    }
+                    g.text(label, Font::Text, Rect::new(cols[0], rr.t, cols[3] - 4.0, rr.b), c.text);
+                    self.paint_switch(rr, cols[3], self.config.context_menu.scripts.contains(name), true);
+                }
+                Row::ScriptEmpty(_) => {
+                    g.text(tr!("還沒有腳本"), Font::Small, Rect::new(rr.l + 8.0, rr.t, rr.r - 6.0, rr.b), c.text_secondary);
                 }
                 Row::SlowEmpty(_) => {
                     let msg = tr!("目前沒有偵測到緩慢的擴充功能");
