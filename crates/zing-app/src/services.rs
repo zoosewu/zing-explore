@@ -120,6 +120,8 @@ pub enum Msg {
     UserThemes(Vec<String>),
     /// 設定頁：緩慢的右鍵選單擴充功能
     SlowMenuExts(Vec<crate::shellext::SlowExt>),
+    /// 壓縮檔裡的壓縮檔（在 `from` 中開啟的）已解到 `file`（archive.rs）
+    NestedArchive { from: String, file: String },
     /// 系統字型（主題編輯器的字型選單）：（英文名稱, 顯示名稱）
     Fonts(Vec<(String, String)>),
     /// 命令列的圖片圖示讀取完成

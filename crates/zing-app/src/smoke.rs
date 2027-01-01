@@ -4772,6 +4772,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
                         for name in ["arc-test.zip", "arc-test.7z"] {
                             let _ = crate::services::shell_command(&format!("\"{}\" -a -cf ..\\{name} readme.txt sub", tar.display()), Some(&arc_src)).status();
                         }
+                        let _ = crate::services::shell_command(&format!("\"{}\" -a -cf arc-nest.zip arc-test.zip", tar.display()), Some(&d)).status();
                     });
                     with_app(|a| {
                         let p = a.active_pane;
@@ -4877,6 +4878,43 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     ));
     v.push(
         step(
+            "壓縮檔：進入 zip 裡的 zip 所在的壓縮檔",
+            {
+                let nest = path::join(&d, "arc-nest.zip");
+                move |_| {
+                    with_app(|a| a.navigate(a.active_pane, nest.clone(), true));
+                }
+            },
+            |_, a| expect("內容", names(a), vec!["arc-test.zip".to_string()]),
+        )
+        .slow(),
+    );
+    v.push(
+        step(
+            "壓縮檔：開啟 zip 裡的 zip，解出來後在 zing 中進入",
+            |_| {
+                with_app(|a| {
+                    a.tab_mut().select_only(0);
+                    a.focus = Focus::List;
+                    a.open_focused();
+                });
+            },
+            {
+                let d = d.clone();
+                move |_, a| {
+                    let at = a.tab().path.clone();
+                    expect("解出來的檔名", path::file_name(&at), "arc-test.zip")?;
+                    expect("不在原本的壓縮檔裡", at.starts_with(&d) && at.contains("arc-nest.zip"), false)?;
+                    let mut n = names(a);
+                    n.sort();
+                    expect("內容", n, vec!["readme.txt".to_string(), "sub".to_string()])
+                }
+            },
+        )
+        .slow(),
+    );
+    v.push(
+        step(
             "壓縮檔：7z 經 Shell 列出",
             {
                 let arc_7z = arc_7z.clone();
@@ -4975,7 +5013,7 @@ fn steps(ctx: &Ctx) -> Vec<Step> {
     }).slow());
     v.push(step("壓縮檔：回到測試資料夾（清除這幾步建的檔案）", {
         let d = d.clone();
-        let made = [arc_src.clone(), arc_out.clone(), path::join(&d, "arc-test.zip"), arc_7z.clone(), path::join(&d, "readme.txt")];
+        let made = [arc_src.clone(), arc_out.clone(), path::join(&d, "arc-test.zip"), path::join(&d, "arc-nest.zip"), arc_7z.clone(), path::join(&d, "readme.txt")];
         move |_| {
             harness_io(|| {
                 for p in &made {
@@ -6772,6 +6810,42 @@ function smoke_auto() end
         key(c, "", VK_ESCAPE);
         key(c, "", VK_ESCAPE);
     }, |_, a| expect("關閉", a.menu.is_none(), true)));
+    let script_row = || {
+        let k = with_app(|a| a.settings_page().and_then(|p| p.scripts.iter().position(|(n, _)| n == "smoke_cmd"))).flatten()?;
+        let i = zing_core::prefs::PREFS.iter().position(|p| p.key == "context_menu.scripts")?;
+        settings_pos(Row::Script(i, k), true)
+    };
+    v.push(step("設定：列出腳本命令，預設不放進右鍵選單", |_| {
+        with_app(|a| a.open_settings_at(zing_core::prefs::groups().iter().position(|g| *g == "一般").unwrap_or(0)));
+    }, |_, a| {
+        expect("smoke_cmd", a.settings_page().is_some_and(|p| p.scripts.iter().any(|(n, l)| n == "smoke_cmd" && l == "冒煙測試命令")), true)?;
+        expect("設定", a.config.context_menu.scripts.len(), 0)
+    }));
+    v.push(step("設定：切換腳本為放進右鍵選單", move |c| click(c, "", script_row()), |_, a| {
+        expect("設定", a.config.context_menu.scripts.clone(), vec!["smoke_cmd".to_string()])
+    }));
+    v.push(step("截圖：右鍵選單中的腳本", |_| {}, |c, _| screenshot(c, "23b-右鍵選單中的腳本")));
+    v.push(step("右鍵選單：第一層有設定的腳本", |c| {
+        key(c, "", VK_ESCAPE);
+        right_click(c, row_pos("a2.txt"));
+    }, |_, a| {
+        let m = a.menu.as_ref().ok_or("選單沒有開啟")?;
+        let cmds: Vec<&str> = m.levels[0].items.iter().filter_map(|i| i.cmd.as_deref()).collect();
+        expect("smoke_cmd", cmds.contains(&"smoke_cmd"), true)?;
+        expect("沒有開啟的不放", cmds.contains(&"smoke_auto"), false)
+    }));
+    v.push(
+        step("右鍵選單：點腳本對按右鍵的項目執行", |c| click(c, "", menu_item_pos(0, "冒煙測試命令")), |_, a| {
+            expect("狀態列", status(a).as_deref(), Some("smoke:1:a2.txt"))
+        })
+        .slow(),
+    );
+    v.push(step("設定：還原右鍵選單的腳本", |_| {
+        with_app(|a| {
+            let i = zing_core::prefs::PREFS.iter().position(|p| p.key == "context_menu.scripts").unwrap();
+            a.set_pref(i, String::new());
+        });
+    }, |_, a| expect("設定", a.config.context_menu.scripts.len(), 0)));
     v.push(
         step(
             "Lua：執行自訂命令（sel、管線、msg）",

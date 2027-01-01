@@ -164,7 +164,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   不在了就移到仍存在的上層（`App::on_folder_gone`）。只限列舉成功過的路徑（`Tab::shown`），輸入錯的路徑照樣顯示錯誤。
 - 壓縮檔當資料夾瀏覽（`zing_core::archive`、zing-app 的 `archive.rs`）：路徑寫成 `D:\下載\專案.zip\src`（與檔案總管相同，
   Shell 也認得），清單一律經 `archive::list_folder`（zip 讀中央目錄、快取最近一個；7z、rar、tar… 經 Shell 的命名空間）。
-  開啟、複製、拖出、右鍵選單交給 Shell（開啟以 PIDL 執行，`services::start`）。唯讀：會改變壓縮檔內容的作業在
+  開啟、複製、拖出、右鍵選單交給 Shell（開啟以 PIDL 執行，`services::start`）；裡面的壓縮檔先解到暫存資料夾再進入
+  （`App::open_nested_archive`：Shell 解出來的在啟動程式後立即刪除）。唯讀：會改變壓縮檔內容的作業在
   `submit_op_from` 擋下（`archive::op_writes_archive`），按鈕停用（`cmd_disabled`）、不能放進去、拖出只能複製、不監看、
   不算資料夾大小。判斷「在壓縮檔裡」只看名稱（`archive::is_inside`）：名稱像壓縮檔的資料夾也算（列舉時才確認是檔案）。
 - 資料夾比對與同步（`folder.compare`，compare.rs；比對與同步計畫在 `zing_core::foldercompare`，可單元測試）：比對左右兩個窗格
@@ -233,7 +234,8 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   第三方擴充功能；樹狀列的項目只對節點動作，是 `MENU_TREE_*` 而不是命令），立即出現；「顯示更多選項」、Shift+右鍵、「此電腦」才開完整的 Windows 選單。第三方擴充功能在 `shellext.rs`：
   預先準備時在 ShellHost 載入、計時、讀出項目（`Msg::MenuExtensions`），選了再以同一個物件執行（`ShellJob::InvokeExt`）；
   還沒準備好就不放（選單不會在顯示後變長）。緩慢的（依檔案／資料夾／背景分開判斷）不放進第一層（`context_menu.hide_slow`），`allow_slow` 列出的 CLSID 除外
-  （設定頁的表格逐一切換，`hide_slow` 關閉時表格為灰階）。
+  （設定頁的表格逐一切換，`hide_slow` 關閉時表格為灰階）。子選單中的「解壓縮至 xxx\」移到第一層（`lift_extract_to`）。
+  腳本命令由使用者在設定逐一放進清單的第一層（`context_menu.scripts`，`Kind::ScriptList`）。
   這台電腦會放進第一層的項目與耗時：`cargo test --release -p zing-app ext_items_here -- --ignored --nocapture`。
 - `ShellHost` 的視窗必須是 message-only，執行緒上不可留下頂層視窗：系統啟用視窗時會同步送 WM_ACTIVATEAPP 給程序內所有頂層視窗，主機卡住會連帶卡住 UI。選單的擁有者視窗只在選單顯示期間存在。
 - 拖曳出去與放置目標受 COM 限制必須在 UI 執行緒，透過 `App::modal` 在釋放 App 借用後執行；放置目標每次拖曳只解析一次路徑（快取）。
@@ -309,7 +311,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
   `cargo test -p zing-app latest_release -- --ignored --nocapture`；下載最新版安裝到暫存資料夾（整條安裝流程）：
   `cargo test -p zing-app install_latest_release -- --ignored --nocapture`。Release 壓縮檔的內容（檔名、平放在最上層）改變時同步修改這裡。
 - 設為預設的檔案總管（`defaultapp.rs`）：只寫 `HKCU\Software\Classes`（`Directory`、`Drive` 的預設動作 `zing-explore`
-  與其他程式明確指定的 `open`、`explore`（`HANDOFF`，舊版設定的在啟動時補上）、Win+E 的 `CLSID\{52205fd8-…}\shell\opennewwindow`），關閉時只刪自己寫的；在背景執行緒讀寫，啟動時（第一幀之後）
+  與其他程式明確指定的 `open`、`explore`（`HANDOFF`，舊版設定的在啟動時補上）、zip 的 `CompressedFolder\shell\open`（`ZIP_OPEN`）、Win+E 的 `CLSID\{52205fd8-…}\shell\opennewwindow`），關閉時只刪自己寫的；在背景執行緒讀寫，啟動時（第一幀之後）
   發現登錄指向的 zing.exe 已不存在就改成目前的位置。隔離模式只在記憶體中切換；單元測試寫在自己的測試機碼下並刪除。
   命令列的資料夾（`zing_core::startup::parse_args`）：`shell:MyComputerFolder` 是「此電腦」，其他 `shell:`、`::{CLSID}`
   直接交給 `explorer.exe`（不能用 ShellExecute 開資料夾，會再轉回 zing）。已有同一個執行檔的 zing 開著時（`instance.rs`：
@@ -427,6 +429,7 @@ cargo bench -p zing-core --bench core         # 動到排序／篩選／列舉�
     `folders.tsv`（每個資料夾的檢視設定，最多 5,000 個，見 `views.rs`、`zing_core::folderview`；沒有記錄的用設定的預設 `App::view_for`）、
     `thumbs\`（外部命令產生的縮圖 PNG，上限 256 MB，見 `thumbs.rs`；Windows 的縮圖只放記憶體，所有視窗合計上限 64 MB）、
     `custom-thumbs\`（手動指定的縮圖，檔名是「磁碟區序號-NTFS 檔案 ID」：鍵只在這台電腦有意義，所以不放在程式旁）、
+    `nested\`（從壓縮檔裡解出來的壓縮檔，啟動時刪除一天以前的，見 `archive.rs`）、
     `offline\`（網路位置上次看到的資料夾內容，最多 200 個，見 `offline.rs`）、
     `slow-menu-extensions.tsv`（讓右鍵選單變慢的第三方擴充功能，7 天後失效重新量，見 `shellext.rs`）、
     `update.json`（上次成功檢查的時間、當時的最新版、略過的 主.次，`zoo_update::UpdateState`，見 `update.rs`）、

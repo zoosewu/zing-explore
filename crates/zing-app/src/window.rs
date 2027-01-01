@@ -990,6 +990,7 @@ fn deferred_init(hwnd: HWND) {
             if a.win.primary {
                 a.check_index_version();
                 a.startup_update();
+                a.clean_nested_archives();
                 a.restore_other_windows();
             }
             a.refresh_default_app(a.win.primary);

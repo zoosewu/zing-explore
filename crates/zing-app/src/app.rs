@@ -1023,8 +1023,12 @@ impl App {
         }
         let tab = self.tab();
         let Some(e) = tab.focused_entry() else { return };
-        // 壓縮檔像資料夾一樣進入（壓縮檔裡的壓縮檔交給 Shell 開啟）
-        let archive = !zing_core::archive::is_inside(&tab.path) && zing_core::archive::is_archive_name(&tab.listing.name_string(e));
+        // 壓縮檔像資料夾一樣進入（壓縮檔裡的壓縮檔要先解出來）
+        let archive = zing_core::archive::is_archive_name(&tab.listing.name_string(e));
+        if archive && !tab.listing.entries[e].is_dir() && zing_core::archive::is_inside(&tab.path) {
+            let file = tab.full_path(e);
+            return self.open_nested_archive(file);
+        }
         if tab.listing.entries[e].is_dir() || archive {
             let p = self.active_pane;
             let target = tab.full_path(e);
@@ -1535,6 +1539,7 @@ impl App {
             Msg::BackdropLoaded { key, pixels } => self.on_backdrop_loaded(key, pixels),
             Msg::UserThemes(themes) => self.on_user_themes(themes),
             Msg::SlowMenuExts(list) => self.on_slow_menu_exts(list),
+            Msg::NestedArchive { from, file } => self.on_nested_archive(&from, file),
             Msg::Fonts(fonts) => self.on_fonts(fonts),
             Msg::CmdBarImage { path, pixels } => self.on_cmdbar_image(path, pixels),
             Msg::AddressResolved { pane, target, normalized, is_dir, cwd } => {

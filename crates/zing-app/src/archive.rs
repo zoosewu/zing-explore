@@ -1,13 +1,15 @@
 //! 壓縮檔當資料夾瀏覽（規則與 zip 的讀取在 `zing_core::archive`）：列出壓縮檔裡的資料夾、唯讀的限制。
 //!
 //! zip 讀中央目錄（快取最近一個），其他格式經 Shell 的命名空間（Windows 內建的壓縮資料夾）列舉。開啟、複製、拖出
-//! 裡面的項目交給 Shell（`SHParseDisplayName` 認得 `專案.zip\src\a.rs` 這種路徑）。
+//! 裡面的項目交給 Shell，裡面的壓縮檔先解到暫存資料夾再進入（`App::open_nested_archive`）（`SHParseDisplayName` 認得 `專案.zip\src\a.rs` 這種路徑）。
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN_PARENTRELATIVEPARSING,
 };
@@ -18,6 +20,8 @@ use zing_core::enumerate::{EnumError, enumerate};
 use zing_core::listing::{ATTR_DIRECTORY, Listing};
 use zing_core::text::wide_z;
 
+use crate::app::App;
+use crate::services::Msg;
 use crate::shell::FileOp;
 
 /// 列出資料夾；壓縮檔裡的路徑改讀壓縮檔（在背景執行緒呼叫）
@@ -132,9 +136,94 @@ fn is_archive_itself(p: &str) -> bool {
     splits(p).next().is_some_and(|(_, inner)| inner.is_empty())
 }
 
+/// 解出來的內層壓縮檔放的資料夾：每次開啟一個子資料夾
+fn nested_dir(isolated: bool) -> Option<PathBuf> {
+    if isolated {
+        return Some(zing_core::testdir::dir().join("zing-nested"));
+    }
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("zing-explore").join("nested"))
+}
+
+/// 刪除 `age` 以前解出來的（最近的可能還開在分頁裡、或要還原的工作階段中）
+fn clean_nested(dir: &Path, age: Duration) {
+    zing_core::guard::io("清理解出來的內層壓縮檔");
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d >= age));
+        if old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// 在 `root` 下的新資料夾解出 `file`（壓縮檔裡的路徑），回傳解出來的完整路徑
+fn extract_nested(root: &Path, file: &str, hwnd: isize) -> Result<String, String> {
+    zing_core::guard::io("解出內層壓縮檔");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let dir = root.join(format!("{stamp:x}"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(zing_core::path::file_name(file));
+    let copied = crate::shell::copy_out(hwnd, file, &dir.to_string_lossy()).map_err(|e| e.message());
+    match copied {
+        Ok(()) if out.is_file() => Ok(out.to_string_lossy().into_owned()),
+        r => {
+            let _ = std::fs::remove_dir_all(&dir);
+            Err(r.err().unwrap_or_else(|| tr!("找不到檔案").to_string()))
+        }
+    }
+}
+
+impl App {
+    /// 開啟壓縮檔裡的壓縮檔：先解到暫存資料夾，再像一般的壓縮檔進入。不交給 Shell 開啟：它解出來的暫存檔在啟動程式後
+    /// 立即刪除，預設的檔案總管是 zing 時（defaultapp.rs）傳來的路徑就不存在了
+    pub fn open_nested_archive(&mut self, file: String) {
+        let Some(root) = nested_dir(self.isolated) else { return };
+        let name = zing_core::path::file_name(&file).to_string();
+        self.set_status(tr!("正在解壓縮 {name}…", name), false);
+        let (n, from) = (self.notifier.clone(), self.tab().path.clone());
+        std::thread::spawn(move || {
+            let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            match extract_nested(&root, &file, n.hwnd()) {
+                Ok(file) => n.send(Msg::NestedArchive { from, file }),
+                Err(e) => n.status(tr!("無法解壓縮 {name}：{e}", name, e), true),
+            }
+            if init.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        });
+    }
+
+    /// 解好了：還在原本的壓縮檔裡才進入（使用者已經去別的地方就不打斷）
+    pub fn on_nested_archive(&mut self, from: &str, file: String) {
+        self.status = None;
+        if self.tab().path == from {
+            self.navigate(self.active_pane, file, true);
+        }
+        self.invalidate();
+    }
+
+    /// 啟動時（第一幀之後）刪除一天以前解出來的
+    pub fn clean_nested_archives(&self) {
+        if let Some(dir) = nested_dir(self.isolated).filter(|_| !self.isolated) {
+            self.pool.spawn(move || clean_nested(&dir, Duration::from_secs(24 * 3600)));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_nested_archives_are_cleaned() {
+        let dir = zing_core::testdir::dir().join(format!("zing-nested-clean-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        std::fs::write(dir.join(r"a\inner.zip"), b"x").unwrap();
+        clean_nested(&dir, Duration::from_secs(3600));
+        assert!(dir.join(r"a\inner.zip").is_file(), "剛解出來的留著");
+        clean_nested(&dir, Duration::ZERO);
+        assert!(!dir.join("a").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn an_open_archive_still_exists() {

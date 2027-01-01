@@ -3,6 +3,8 @@
 //! - `Directory`、`Drive` 的預設動作改成 `zing-explore`（`"zing.exe" "%1"`）：桌面、開始功能表、其他程式開啟資料夾時。
 //! - 同時接手 `open`、`explore` 動作（`HANDOFF`）：其他程式常明確指定動作呼叫 ShellExecute（Steam 的「瀏覽本機檔案」是
 //!   `open`），沒有這兩個就落到 `Folder\shell\open`，開的是檔案總管。只對 `Directory`、`Drive`，虛擬資料夾（`Folder`）照舊。
+//! - zip（`CompressedFolder`，使用者沒有把 .zip 交給其他程式時的關聯）的 `open`：其他程式、桌面開啟 zip 時在 zing 中瀏覽。
+//!   不接手 `ArchiveFolder`（7z、rar、gz…）：它包含 zing 列不出來的格式（.gz、.nupkg…）。
 //! - Win+E：`CLSID\{52205fd8-…}\shell\opennewwindow` 的命令（`DelegateExecute` 設為空字串才會用命令）。
 //! - 「在資料夾中顯示」（`SHOpenFolderAndSelectItems`）要找到登記在 ShellWindows 的視窗才會選取檔案：見 shellwin.rs。
 //! - zing 是可攜式：啟動時（背景）發現登錄記的 zing.exe 已經不在了，就改成目前的位置（`repair`）。
@@ -29,6 +31,8 @@ const WIN_E: &str = "CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
 const TYPES: [&str; 2] = ["Directory", "Drive"];
 /// 其他程式明確指定的動作，也改成 zing 開啟（`explore` 與系統的一樣不顯示在右鍵選單）
 const HANDOFF: [&str; 2] = ["open", "explore"];
+/// zip 的開啟命令。系統的同一個機碼有 `DelegateExecute`（檔案總管），要以空字串蓋掉才會用命令
+const ZIP_OPEN: &str = "CompressedFolder\\shell\\open";
 
 fn folder_command(exe: &str) -> String {
     format!("\"{exe}\" \"%1\"")
@@ -74,6 +78,9 @@ pub fn enable(root: &str, exe: &str) -> Result<(), String> {
         }
         set(&format!("{shell}\\explore"), "ProgrammaticAccessOnly", "")?;
     }
+    let zip = format!("{root}\\{ZIP_OPEN}\\command");
+    set(&zip, "", &folder_command(exe))?;
+    set(&zip, "DelegateExecute", "")?;
     let cmd = format!("{root}\\{WIN_E}\\shell\\opennewwindow\\command");
     set(&cmd, "", &format!("\"{exe}\" {}", zing_core::startup::THIS_PC))?;
     set(&cmd, "DelegateExecute", "")?;
@@ -103,6 +110,9 @@ pub fn disable(root: &str) -> Result<(), String> {
         }
         delete_tree(&format!("{shell}\\{VERB}"))?;
     }
+    if ours(&format!("{root}\\{ZIP_OPEN}\\command")) {
+        delete_tree(&format!("{root}\\{ZIP_OPEN}"))?;
+    }
     let win_e = format!("{root}\\{WIN_E}");
     if ours(&format!("{win_e}\\shell\\opennewwindow\\command")) {
         delete_tree(&win_e)?;
@@ -111,7 +121,7 @@ pub fn disable(root: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 啟動時：登錄指向的 zing.exe 已經不在（資料夾搬家、改名）就改成這個；舊版設定的（少了 `HANDOFF` 的動作）補上。
+/// 啟動時：登錄指向的 zing.exe 已經不在（資料夾搬家、改名）就改成這個；舊版設定的（少了 `HANDOFF` 的動作、`ZIP_OPEN`）補上。
 /// 回傳最後的狀態
 pub fn repair(root: &str, exe: &str) -> Status {
     match status(root, exe) {
@@ -120,9 +130,8 @@ pub fn repair(root: &str, exe: &str) -> Status {
             Err(_) => Status::Other(p),
         },
         Status::On => {
-            let current = TYPES.iter().all(|t| {
-                HANDOFF.iter().all(|v| get(&format!("{root}\\{t}\\shell\\{v}\\command"), "").is_some_and(|c| c.eq_ignore_ascii_case(&folder_command(exe))))
-            });
+            let set_to_us = |verb: String| get(&format!("{root}\\{verb}\\command"), "").is_some_and(|c| c.eq_ignore_ascii_case(&folder_command(exe)));
+            let current = TYPES.iter().all(|t| HANDOFF.iter().all(|v| set_to_us(format!("{t}\\shell\\{v}")))) && set_to_us(ZIP_OPEN.into());
             if !current {
                 let _ = enable(root, exe);
             }
@@ -227,7 +236,7 @@ impl App {
             Ok(s) => {
                 if toggled {
                     let text = match s {
-                        Status::On => tr!("已設為預設的檔案總管：資料夾、磁碟機與 Win+E 會用 zing 開啟"),
+                        Status::On => tr!("已設為預設的檔案總管：資料夾、磁碟機、zip 與 Win+E 會用 zing 開啟"),
                         _ => tr!("已還原為 Windows 檔案總管"),
                     };
                     self.set_status(text.to_string(), false);
@@ -289,7 +298,13 @@ mod tests {
             }
         }
         assert_eq!(get(&format!("{r}\\Directory\\shell\\explore"), "ProgrammaticAccessOnly").as_deref(), Some(""));
-        // 舊版設定的：啟動時補上明確指定的動作
+        let zip = format!("{r}\\{ZIP_OPEN}\\command");
+        assert_eq!(get(&zip, "").as_deref(), Some(r#""C:\Tools\zing\zing.exe" "%1""#));
+        assert_eq!(get(&zip, "DelegateExecute").as_deref(), Some(""), "蓋掉系統的檔案總管");
+        // 舊版設定的：啟動時補上 zip 與明確指定的動作
+        delete_tree(&format!("{r}\\{ZIP_OPEN}")).unwrap();
+        assert_eq!(repair(r, exe), Status::On);
+        assert_eq!(get(&zip, "").as_deref(), Some(r#""C:\Tools\zing\zing.exe" "%1""#));
         delete_tree(&format!("{r}\\Directory\\shell\\open")).unwrap();
         assert_eq!(repair(r, exe), Status::On);
         assert_eq!(get(&format!("{r}\\Directory\\shell\\open\\command"), "").as_deref(), Some(r#""C:\Tools\zing\zing.exe" "%1""#));
@@ -311,6 +326,7 @@ mod tests {
             }
         }
         assert_eq!(get(&win_e, ""), None);
+        assert_eq!(get(&zip, ""), None);
         disable(r).unwrap();
     }
 
@@ -325,8 +341,11 @@ mod tests {
         set(&win_e, "", r#""C:\Files\Files.exe""#).unwrap();
         let open = format!("{r}\\Directory\\shell\\open\\command");
         set(&open, "", r#""C:\Files\Files.exe" "%1""#).unwrap();
+        let zip = format!("{r}\\{ZIP_OPEN}\\command");
+        set(&zip, "", r#""C:\Files\Files.exe" "%1""#).unwrap();
         assert_eq!(status(r, r"C:\zing\zing.exe"), Status::Off);
         disable(r).unwrap();
+        assert_eq!(get(&zip, "").as_deref(), Some(r#""C:\Files\Files.exe" "%1""#));
         assert_eq!(get(&format!("{r}\\Directory\\shell"), "").as_deref(), Some("openinfiles"));
         assert_eq!(get(&open, "").as_deref(), Some(r#""C:\Files\Files.exe" "%1""#));
         assert_eq!(get(&format!("{r}\\Drive\\shell\\open\\command"), ""), None);

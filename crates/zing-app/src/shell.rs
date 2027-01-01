@@ -785,6 +785,12 @@ fn perform(hwnd: isize, op: FileOp, sink: Option<&IFileOperationProgressSink>, l
     }
 }
 
+/// 把一個項目複製到 `dest`（壓縮檔裡的也可以）。在 STA 執行緒呼叫；久的時候 Shell 顯示進度，可以取消
+pub fn copy_out(hwnd: isize, source: &str, dest: &str) -> Result<()> {
+    let op = FileOp::Transfer { sources: vec![source.to_string()], dest: dest.to_string(), mov: false };
+    perform(hwnd, op, None, &Mutex::new(Vec::new())).map(|_| ())
+}
+
 /// 建立新檔案並寫入 `data`（不覆蓋：名稱已存在就加上編號）；回傳實際的名稱
 fn new_file_with(dir: &str, stem: &str, ext: &str, data: &[u8]) -> Result<String> {
     use std::io::Write;
