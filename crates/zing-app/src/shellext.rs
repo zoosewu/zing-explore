@@ -348,6 +348,24 @@ unsafe fn read_menu(cm2: Option<&IContextMenu2>, menu: HMENU, depth: u32) -> Vec
     trim_separators(out)
 }
 
+/// 子選單中的「解壓縮至 xxx\」（7-Zip、WinRAR）移到子選單前面。不看文字的語言，只看結尾是資料夾的寫法（`\`，
+/// 7-Zip 外面還有引號）：壓縮檔軟體的選單只有這一項這樣寫
+fn lift_extract_to(items: Vec<ExtItem>) -> Vec<ExtItem> {
+    let extract_to = |i: &ExtItem| i.sub.is_empty() && !i.separator && i.label.trim_end_matches(['"', '”', '」']).ends_with('\\');
+    let mut out = Vec::new();
+    for mut it in items {
+        if let Some(k) = it.sub.iter().position(extract_to) {
+            out.push(it.sub.remove(k));
+            it.sub = trim_separators(it.sub);
+            if it.sub.is_empty() {
+                continue;
+            }
+        }
+        out.push(it);
+    }
+    out
+}
+
 /// 去掉頭尾與連續的分隔線
 fn trim_separators(items: Vec<ExtItem>) -> Vec<ExtItem> {
     let mut out: Vec<ExtItem> = Vec::new();
@@ -468,7 +486,7 @@ unsafe fn load_one(guid: &GUID, key: &str, parent: *mut windows::Win32::UI::Shel
         let ext = LoadedExt { cm, menu };
         ext.cm.QueryContextMenu(menu, 0, 1, ID_LAST, CMF_NORMAL).ok().ok()?;
         let cm2: Option<IContextMenu2> = ext.cm.cast().ok();
-        let items = read_menu(cm2.as_ref(), menu, 0);
+        let items = lift_extract_to(read_menu(cm2.as_ref(), menu, 0));
         Some((ext, items))
     }
 }
@@ -512,6 +530,21 @@ mod tests {
     }
 
     #[test]
+    fn extract_to_folder_is_lifted() {
+        let it = |l: &str, id: u32, sub: Vec<ExtItem>| ExtItem { label: l.into(), id, enabled: true, separator: false, sub };
+        let sep = || ExtItem { label: String::new(), id: 0, enabled: false, separator: true, sub: Vec::new() };
+        let labels = |v: &[ExtItem]| v.iter().map(|i| if i.separator { "-".into() } else { i.label.clone() }).collect::<Vec<_>>();
+        let r = lift_extract_to(vec![it("7-Zip", 0, vec![it("解壓縮至此", 1, vec![]), sep(), it(r#"解壓縮至 "a b\""#, 2, vec![]), sep(), it("加入 a.7z", 3, vec![])])]);
+        assert_eq!(labels(&r), [r#"解壓縮至 "a b\""#, "7-Zip"]);
+        assert_eq!(r[0].id, 2);
+        assert_eq!(labels(&r[1].sub), ["解壓縮至此", "-", "加入 a.7z"]);
+        // WinRAR：沒有引號；子選單只有這一項就不留空的子選單
+        assert_eq!(labels(&lift_extract_to(vec![it("WinRAR", 0, vec![it(r"Extract to a\", 1, vec![])])])), [r"Extract to a\"]);
+        // 沒有的不變
+        assert_eq!(labels(&lift_extract_to(vec![it("7-Zip", 0, vec![it("加入 a.7z", 3, vec![])])])), ["7-Zip"]);
+    }
+
+    #[test]
     fn env_is_expanded() {
         // SAFETY: 測試中只讀取，設定的是這個測試專用的變數
         unsafe { std::env::set_var("ZING_TEST_EXPAND", "C:\\X") };
@@ -528,8 +561,14 @@ mod tests {
         let dir = zing_core::testdir::dir().join("zing-ext-items");
         let _ = std::fs::create_dir_all(dir.join("子資料夾"));
         std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        // 只有檔頭的空 zip：擴充功能看副檔名決定有沒有解壓縮的項目
+        std::fs::write(dir.join("b.zip"), b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        for e in ["b.rar", "b.7z"] {
+            std::fs::write(dir.join(e), b"x").unwrap();
+        }
         let d = dir.to_string_lossy().into_owned();
-        let cases = [vec![dir.join("a.txt").to_string_lossy().into_owned()], vec![dir.join("子資料夾").to_string_lossy().into_owned()], vec![]];
+        let one = |n: &str| vec![dir.join(n).to_string_lossy().into_owned()];
+        let cases = [one("b.zip"), one("b.rar"), one("b.7z"), vec![dir.join("a.txt").to_string_lossy().into_owned()], vec![dir.join("子資料夾").to_string_lossy().into_owned()], vec![]];
         fn show(items: &[ExtItem], depth: usize) {
             for it in items {
                 if it.separator {
